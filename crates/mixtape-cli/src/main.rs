@@ -69,6 +69,40 @@ enum Cmd {
     /// Run `yt-dlp -U` against the bundled yt-dlp to pull the latest
     /// upstream release in-place.
     UpdateYtdlp,
+    /// Mixxx library operations (DB inspection, playlist upsert, rescan).
+    #[command(subcommand)]
+    Mixxx(MixxxCmd),
+}
+
+#[derive(Subcommand)]
+enum MixxxCmd {
+    /// Show the discovered Mixxx settings/DB paths.
+    Where,
+    /// Make a backup of mixxxdb.sqlite. Safe to run while Mixxx is open.
+    Snapshot,
+    /// Upsert a playlist named NAME containing every audio file in DIR,
+    /// in filesystem-sorted order. Tracks must already be in Mixxx's
+    /// library (`mixtape mixxx rescan` first if you just downloaded).
+    Push {
+        /// Playlist name as it will appear in Mixxx (≤48 chars).
+        name: String,
+        /// Directory containing the audio files to add.
+        dir: PathBuf,
+    },
+    /// Trigger a library rescan. v0.1: only --relaunch strategy works;
+    /// MIDI strategy lands in v0.2.
+    Rescan {
+        /// Set [Library]RescanOnStartup=1 and relaunch Mixxx. Requires
+        /// Mixxx to be closed.
+        #[arg(long)]
+        relaunch: bool,
+        /// Path to the Mixxx executable to launch. Defaults to `mixxx`
+        /// on PATH.
+        #[arg(long)]
+        mixxx_bin: Option<PathBuf>,
+    },
+    /// Read-only scan of the Mixxx library for cleanup opportunities.
+    Scan,
 }
 
 #[tokio::main]
@@ -96,7 +130,119 @@ async fn main() -> anyhow::Result<()> {
         Cmd::RefreshSecrets { out } => cmd_refresh_secrets(out).await,
         Cmd::Doctor { update } => cmd_doctor(update).await,
         Cmd::UpdateYtdlp => cmd_update_ytdlp().await,
+        Cmd::Mixxx(sub) => cmd_mixxx(sub),
     }
+}
+
+fn cmd_mixxx(sub: MixxxCmd) -> anyhow::Result<()> {
+    use mixtape_mixxx::{paths::MixxxPaths, Db};
+
+    let paths = MixxxPaths::discover()
+        .ok_or_else(|| anyhow::anyhow!(
+            "no Mixxx install discovered — set the settings dir with \
+             the UI or create a mixtape-cli config entry"
+        ))?;
+
+    match sub {
+        MixxxCmd::Where => {
+            println!("settings dir: {}", paths.settings_dir.display());
+            println!("db:           {}", paths.db_path.display());
+            println!("config:       {}", paths.config_path.display());
+            println!("controllers:  {}", paths.controllers_dir.display());
+        }
+        MixxxCmd::Snapshot => {
+            let db = Db::open(&paths.db_path)?;
+            let backup = db.snapshot()?;
+            println!("wrote {}", backup.display());
+            if db.is_mixxx_running() {
+                println!("(Mixxx looked like it was running — snapshot is \
+                          still coherent; SQLite online backup handles that)");
+            }
+        }
+        MixxxCmd::Push { name, dir } => {
+            let paths_ordered = collect_audio_files(&dir)?;
+            if paths_ordered.is_empty() {
+                anyhow::bail!("no audio files in {}", dir.display());
+            }
+            let mut db = Db::open(&paths.db_path)?;
+            let result = mixtape_mixxx::playlist::upsert(
+                &mut db,
+                mixtape_mixxx::playlist::PlaylistSpec {
+                    name: &name,
+                    ordered_paths: &paths_ordered,
+                },
+            )?;
+            println!(
+                "{} playlist id={} — {} written, {} missing",
+                if result.created { "created" } else { "updated" },
+                result.playlist_id,
+                result.tracks_written,
+                result.tracks_missing.len()
+            );
+            if !result.tracks_missing.is_empty() {
+                println!("missing from Mixxx library (rescan and retry):");
+                for p in &result.tracks_missing {
+                    println!("  - {}", p.display());
+                }
+            }
+            println!("backup: {}", result.backup_path.display());
+        }
+        MixxxCmd::Rescan { relaunch, mixxx_bin } => {
+            use mixtape_mixxx::rescan::{trigger, Strategy};
+            let strategy = if relaunch {
+                Strategy::RelaunchOnStartup
+            } else {
+                anyhow::bail!(
+                    "MIDI rescan not implemented in v0.1 — pass --relaunch \
+                     to use the mixxx.cfg path (close Mixxx first)"
+                );
+            };
+            let result = trigger(&paths, strategy, mixxx_bin.as_deref())?;
+            if let Some(cfg) = result.config_path {
+                println!("patched {}", cfg.display());
+            }
+            if result.launched {
+                println!("launched Mixxx");
+            } else {
+                println!("staged the flag — start Mixxx yourself to trigger rescan");
+            }
+        }
+        MixxxCmd::Scan => {
+            let db = Db::open_readonly(&paths.db_path)?;
+            let findings = mixtape_mixxx::cleanup::scan(&db)?;
+            if findings.is_empty() {
+                println!("no cleanup opportunities — your library looks tidy");
+                return Ok(());
+            }
+            for f in &findings {
+                println!(
+                    "[{sev:<6}] {kind:?}: {summary}",
+                    sev = format!("{:?}", f.severity),
+                    kind = f.kind,
+                    summary = f.summary
+                );
+            }
+            println!();
+            println!("{} findings total — `apply` lands in v0.2", findings.len());
+        }
+    }
+    Ok(())
+}
+
+fn collect_audio_files(dir: &std::path::Path) -> anyhow::Result<Vec<PathBuf>> {
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .filter(|p| {
+            matches!(
+                p.extension().and_then(|e| e.to_str()),
+                Some("m4a" | "mp3" | "flac" | "wav" | "ogg" | "opus" | "aiff")
+            )
+        })
+        .collect();
+    out.sort();
+    Ok(out)
 }
 
 async fn cmd_doctor(do_update: bool) -> anyhow::Result<()> {

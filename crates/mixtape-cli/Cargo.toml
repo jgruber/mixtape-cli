@@ -18,3 +18,4 @@ tracing-subscriber.workspace = true
 reqwest.workspace = true
 toml.workspace = true
 mixtape-core = { path = "../mixtape-core" }
+mixtape-mixxx = { path = "../mixtape-mixxx" }
