@@ -4,11 +4,16 @@
 // When the Tauri runtime isn't present (opening ui/index.html in a browser
 // for quick layout work), we fall back to tiny stubs so the UI still loads.
 
-const invoke = window.__TAURI__?.core?.invoke ?? (async (cmd) => {
+const T = window.__TAURI__;
+const invoke = T?.core?.invoke ?? (async (cmd) => {
   console.warn("tauri not available, stub call:", cmd);
-  if (cmd === "mixxx_status") return { detected: false };
+  if (cmd === "mixxx_status") return { detected: false, mixxx_running: false };
+  if (cmd === "vendor_status") return { ready: true, yt_dlp: true, ffmpeg: true, deno: true, vendor_dir: "(stub)" };
+  if (cmd === "settings_get") return {};
+  if (cmd === "doctor_scan") return [];
   return null;
 });
+const listen = T?.event?.listen ?? (async () => () => {});
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -18,20 +23,27 @@ function switchView(name) {
   $$(".view").forEach(v => v.classList.toggle("hidden", v.id !== `view-${name}`));
 }
 
+// ---------- Mixxx pill ----------
+
 async function refreshMixxxStatus() {
   const pill = $("#mixxx-pill");
   const pathEl = $("#mixxx-path");
   try {
     const s = await invoke("mixxx_status");
-    if (s?.detected) {
-      pill.className = "pill pill-ok";
-      pill.textContent = "Mixxx detected";
-      if (pathEl) pathEl.textContent = s.settings_dir ?? "";
-    } else {
+    if (!s?.detected) {
       pill.className = "pill pill-warn";
       pill.textContent = "Mixxx not found";
       if (pathEl) pathEl.textContent = "not detected — pick manually";
+      return;
     }
+    if (s.mixxx_running) {
+      pill.className = "pill pill-warn";
+      pill.textContent = "Mixxx is running";
+    } else {
+      pill.className = "pill pill-ok";
+      pill.textContent = "Mixxx ready";
+    }
+    if (pathEl) pathEl.textContent = s.settings_dir ?? "";
   } catch (e) {
     pill.className = "pill pill-err";
     pill.textContent = "Error checking Mixxx";
@@ -39,35 +51,185 @@ async function refreshMixxxStatus() {
   }
 }
 
-function logProgress(line) {
-  const list = $("#progress-list");
-  const li = document.createElement("li");
-  li.innerHTML = `<span>${line.title}</span><span>${line.status}</span>`;
-  list.appendChild(li);
+// ---------- Vendor first-run wizard ----------
+
+async function ensureVendorReady() {
+  let status = await invoke("vendor_status");
+  if (status?.ready) return true;
+
+  openWizard();
+  wizardStatus("Checking what's installed…");
+  wizardLine(`vendor dir: ${status.vendor_dir}`);
+  wizardLine(`yt-dlp: ${status.yt_dlp ? "yes" : "missing"}`);
+  wizardLine(`ffmpeg: ${status.ffmpeg ? "yes" : "missing"}`);
+  wizardLine(`deno:   ${status.deno ? "yes" : "missing (optional)"}`);
+
+  const includeDeno = await wizardAsk("Install Deno too? Recommended — unlocks YouTube Proof-of-Origin for age-restricted / label-managed tracks (~90 MB).");
+  wizardStatus("Downloading…");
+  wizardLine("");
+
+  const unlisten = await listen("vendor/progress", (ev) => {
+    const p = ev.payload;
+    switch (p.step) {
+      case "starting":    wizardLine("→ starting"); break;
+      case "downloading": wizardLine(`→ downloading ${p.tool}…`); break;
+      case "installed":   wizardLine(`✓ ${p.tool} — ${p.path}`); break;
+      case "done":        wizardLine("→ all tools ready"); break;
+      case "failed":      wizardLine(`✗ ${p.tool}: ${p.reason}`); break;
+    }
+  });
+  try {
+    await invoke("vendor_install", { includeDeno });
+  } catch (e) {
+    wizardLine(`error: ${e}`);
+    wizardClose(false);
+    return false;
+  } finally {
+    unlisten();
+  }
+  wizardClose(true);
+  return true;
 }
+
+function openWizard() {
+  $("#wizard").classList.remove("hidden");
+  $("#wizard-log").innerHTML = "";
+  $("#wizard-prompt").classList.add("hidden");
+}
+function wizardStatus(s) { $("#wizard-title").textContent = s; }
+function wizardLine(s)   {
+  const line = document.createElement("div");
+  line.textContent = s;
+  $("#wizard-log").appendChild(line);
+  $("#wizard-log").scrollTop = $("#wizard-log").scrollHeight;
+}
+function wizardAsk(prompt) {
+  return new Promise(resolve => {
+    $("#wizard-prompt-text").textContent = prompt;
+    $("#wizard-prompt").classList.remove("hidden");
+    const yes = $("#wizard-yes");
+    const no  = $("#wizard-no");
+    const done = v => () => {
+      $("#wizard-prompt").classList.add("hidden");
+      yes.removeEventListener("click", yesHandler);
+      no.removeEventListener("click", noHandler);
+      resolve(v);
+    };
+    const yesHandler = done(true);
+    const noHandler  = done(false);
+    yes.addEventListener("click", yesHandler);
+    no.addEventListener("click", noHandler);
+  });
+}
+function wizardClose(ok) {
+  if (ok) {
+    setTimeout(() => $("#wizard").classList.add("hidden"), 600);
+  } else {
+    // Leave open so the user can read the error; add a close button on demand.
+    wizardLine("");
+    wizardLine("You can close this window and try again from Settings.");
+  }
+}
+
+// ---------- Pipeline ----------
+
+const PROGRESS_LABELS = {
+  resolving_playlist:  (p) => "Reading the Spotify playlist…",
+  playlist_resolved:   (p) => `Found ${p.track_count} tracks — queuing downloads`,
+  downloading_track:   (p) => `${pad2(p.position)}. ${p.title}${p.pct ? ` — ${p.pct.toFixed(1)}%` : ""}`,
+  track_done:          (p) => `${pad2(p.position)}. ${p.title} ✓`,
+  track_failed:        (p) => `${pad2(p.position)}. ${p.title} ✗ (${p.reason})`,
+  writing_playlist:    (p) => `Writing m3u8 → ${p.path}`,
+  all_done:            (p) => `Done — ${p.downloaded} downloaded, ${p.failed} failed`,
+  pipeline_failed:     (p) => `Failed: ${p.reason}`,
+};
+function pad2(n) { return String(n).padStart(2, " "); }
+
+let pipelineUnlisten = null;
+let pipelineDoneUnlisten = null;
 
 async function startMixtape(ev) {
   ev.preventDefault();
   const url = $("#spotify-url").value.trim();
-  const name = $("#playlist-name").value.trim() || null;
+  const name = $("#playlist-name").value.trim();
   if (!url) return;
+
+  if (!(await ensureVendorReady())) return;
 
   const btn = ev.target.querySelector("button[type=submit]");
   btn.disabled = true;
   $("#progress").classList.remove("hidden");
-  $("#progress-title").textContent = "Reading your Spotify playlist…";
+  $("#progress-title").textContent = "Starting…";
   $("#progress-list").innerHTML = "";
+  $("#result-card").classList.add("hidden");
+
+  // Install listeners BEFORE invoking, so we don't miss events.
+  if (pipelineUnlisten)     { pipelineUnlisten();     pipelineUnlisten = null; }
+  if (pipelineDoneUnlisten) { pipelineDoneUnlisten(); pipelineDoneUnlisten = null; }
+
+  const perTrack = new Map(); // position → <li>
+  pipelineUnlisten = await listen("pipeline/progress", (ev) => {
+    const p = ev.payload;
+    const label = (PROGRESS_LABELS[p.kind] ?? ((p) => JSON.stringify(p)))(p);
+    if (p.kind === "resolving_playlist" || p.kind === "playlist_resolved") {
+      $("#progress-title").textContent = label;
+      return;
+    }
+    if (p.kind === "downloading_track" || p.kind === "track_done" || p.kind === "track_failed") {
+      let li = perTrack.get(p.position);
+      if (!li) {
+        li = document.createElement("li");
+        perTrack.set(p.position, li);
+        $("#progress-list").appendChild(li);
+      }
+      li.textContent = label;
+      li.className = p.kind === "track_failed" ? "fail" :
+                     p.kind === "track_done"   ? "ok"   : "";
+      return;
+    }
+    if (p.kind === "writing_playlist" || p.kind === "all_done" || p.kind === "pipeline_failed") {
+      const li = document.createElement("li");
+      li.textContent = label;
+      li.className = p.kind === "pipeline_failed" ? "fail" : "ok";
+      $("#progress-list").appendChild(li);
+    }
+  });
+  pipelineDoneUnlisten = await listen("pipeline/done", (ev) => {
+    const r = ev.payload;
+    $("#progress-title").textContent = "Done";
+    const card = $("#result-card");
+    card.classList.remove("hidden");
+    card.innerHTML = `
+      <strong>${escapeHtml(r.playlist_name)}</strong>
+      <div class="path mono">${escapeHtml(r.playlist_dir)}</div>
+      <div class="path">m3u8: ${escapeHtml(r.m3u_path)}</div>
+      <div><button id="push-mixxx-now">Push to Mixxx</button></div>
+    `;
+    $("#push-mixxx-now").addEventListener("click", async () => {
+      try {
+        const res = await invoke("mixxx_push", { name: r.playlist_name, dir: r.playlist_dir });
+        alert(res.tracks_missing.length
+          ? `${res.tracks_written} written, ${res.tracks_missing.length} missing — rescan Mixxx and retry`
+          : `Pushed ${res.tracks_written} tracks to Mixxx`);
+      } catch (e) {
+        alert(String(e));
+      }
+    });
+    btn.disabled = false;
+  });
 
   try {
-    const runId = await invoke("start_mixtape", { url, name });
-    logProgress({ title: "Started", status: runId });
-    // TODO: subscribe to progress events via window.__TAURI__.event.listen.
+    await invoke("start_mixtape", { url, name: name || null });
   } catch (e) {
-    logProgress({ title: "Failed to start", status: String(e) });
-  } finally {
+    const li = document.createElement("li");
+    li.textContent = `Failed to start: ${e}`;
+    li.className = "fail";
+    $("#progress-list").appendChild(li);
     btn.disabled = false;
   }
 }
+
+// ---------- Doctor ----------
 
 async function scanDoctor() {
   const host = $("#findings");
@@ -75,24 +237,85 @@ async function scanDoctor() {
   try {
     const findings = await invoke("doctor_scan");
     if (!findings?.length) {
-      host.textContent = "Library looks clean. Nice.";
+      host.innerHTML = "<p class=\"lede\">Your library looks tidy. Nice.</p>";
       return;
     }
     host.innerHTML = "";
     for (const f of findings) {
       const card = document.createElement("div");
-      card.className = "setting";
-      card.innerHTML = `<strong>${f.summary ?? "(no summary)"}</strong>
-        <div class="path">${f.detail ?? ""}</div>`;
+      card.className = `finding finding-${f.severity}`;
+      card.innerHTML = `
+        <div class="finding-row">
+          <span class="sev sev-${f.severity}">${f.severity}</span>
+          <strong>${escapeHtml(f.summary)}</strong>
+        </div>
+        <div class="finding-detail">${escapeHtml(f.detail)}</div>
+      `;
       host.appendChild(card);
     }
+    const note = document.createElement("p");
+    note.className = "lede";
+    note.textContent = "Applying fixes lands in v0.2. For now, scan is read-only — your DB is untouched.";
+    host.appendChild(note);
   } catch (e) {
     host.textContent = `Scan failed: ${e}`;
   }
 }
 
+// ---------- Settings ----------
+
+async function loadSettings() {
+  try {
+    const s = await invoke("settings_get");
+    $("#spotify-client-id").value     = s.spotify_client_id ?? "";
+    $("#spotify-client-secret").value = s.spotify_client_secret ?? "";
+    $("#dest-path").textContent       = s.dest_dir || "(default)";
+  } catch (e) { console.error(e); }
+}
+
+async function saveSettings() {
+  const payload = {
+    spotifyClientId:     $("#spotify-client-id").value.trim() || null,
+    spotifyClientSecret: $("#spotify-client-secret").value.trim() || null,
+    destDir:             $("#dest-path").dataset.path || null,
+  };
+  try {
+    await invoke("settings_set", { s: {
+      spotify_client_id:     payload.spotifyClientId,
+      spotify_client_secret: payload.spotifyClientSecret,
+      dest_dir:              payload.destDir,
+    }});
+    $("#settings-saved").textContent = "Saved";
+    setTimeout(() => $("#settings-saved").textContent = "", 2000);
+  } catch (e) {
+    $("#settings-saved").textContent = `Failed: ${e}`;
+  }
+}
+
+async function pickDestDir() {
+  if (!T?.dialog) return alert("Not available in browser preview");
+  const dir = await T.dialog.open({ directory: true, multiple: false });
+  if (!dir) return;
+  $("#dest-path").textContent = dir;
+  $("#dest-path").dataset.path = dir;
+}
+
+// ---------- Util ----------
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/[&<>"']/g,
+    c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+}
+
+// ---------- Wire-up ----------
+
 $$(".tab").forEach(t => t.addEventListener("click", () => switchView(t.dataset.view)));
 $("#make-form").addEventListener("submit", startMixtape);
 $("#doctor-scan").addEventListener("click", scanDoctor);
+$("#pick-dest")?.addEventListener("click", pickDestDir);
+$("#settings-save")?.addEventListener("click", saveSettings);
 
 refreshMixxxStatus();
+loadSettings();
+// Refresh Mixxx pill every 10s so "running / ready" toggles live.
+setInterval(refreshMixxxStatus, 10000);

@@ -22,8 +22,7 @@
     <section class="view" id="view-make">
       <h1>Turn a Spotify playlist into a Mixxx set</h1>
       <p class="lede">Paste a public Spotify playlist URL. Mixtape downloads
-      the tracks, tags them, rescans your Mixxx library, and builds the
-      playlist in order.</p>
+      the tracks, tags them, and builds the playlist in order.</p>
 
       <form id="make-form">
         <label>
@@ -40,6 +39,7 @@
       <div id="progress" class="progress hidden">
         <h2 id="progress-title">Working…</h2>
         <ul id="progress-list"></ul>
+        <div id="result-card" class="setting hidden"></div>
       </div>
     </section>
 
@@ -47,7 +47,8 @@
     <section class="view hidden" id="view-doctor">
       <h1>Clean up your Mixxx library</h1>
       <p class="lede">Mixtape finds broken paths, duplicates, missing tags,
-      and stale history playlists. You approve each fix.</p>
+      orphan playlist entries, and stale history. The scan is read-only —
+      your DB is untouched.</p>
       <button id="doctor-scan" class="go">Scan now</button>
       <div id="findings"></div>
     </section>
@@ -55,18 +56,52 @@
     <!-- View: Settings -->
     <section class="view hidden" id="view-settings">
       <h1>Settings</h1>
+
       <div class="setting">
         <strong>Mixxx settings folder</strong>
         <div id="mixxx-path" class="path mono">(detecting…)</div>
-        <button id="pick-mixxx">Change…</button>
       </div>
+
       <div class="setting">
-        <strong>Library destination</strong>
-        <div id="dest-path" class="path mono">(not set)</div>
-        <button id="pick-dest">Pick folder…</button>
+        <strong>Download destination</strong>
+        <div id="dest-path" class="path mono">(default)</div>
+        <button id="pick-dest">Change…</button>
+      </div>
+
+      <div class="setting">
+        <strong>Spotify developer credentials <em>(optional)</em></strong>
+        <div class="path">Only needed for private or very long playlists. Public
+        playlists resolve via the embed page with no credentials.</div>
+        <label>
+          <span>Client ID</span>
+          <input type="text" id="spotify-client-id" autocomplete="off">
+        </label>
+        <label>
+          <span>Client Secret</span>
+          <input type="password" id="spotify-client-secret" autocomplete="off">
+        </label>
+        <div class="setting-footer">
+          <button id="settings-save" class="go">Save</button>
+          <span id="settings-saved" class="path"></span>
+        </div>
       </div>
     </section>
   </main>
+
+  <!-- First-launch vendor wizard -->
+  <div id="wizard" class="modal hidden">
+    <div class="modal-card">
+      <h2 id="wizard-title">Setting things up…</h2>
+      <div id="wizard-log" class="mono wizard-log"></div>
+      <div id="wizard-prompt" class="hidden">
+        <p id="wizard-prompt-text"></p>
+        <div class="wizard-actions">
+          <button id="wizard-yes" class="go">Yes, install</button>
+          <button id="wizard-no">Skip</button>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="app.js"></script>
 </body>

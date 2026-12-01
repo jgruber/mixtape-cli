@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Mixtape placeholder icon — cassette-tape mark.
+     Monochrome coral on dark, reads at 32×32 and 1024×1024. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <!-- Background: slightly inset rounded square so edges don't clip -->
+  <rect x="0" y="0" width="1024" height="1024" rx="176" fill="#0f1012"/>
+  <!-- Cassette body -->
+  <rect x="112" y="240" width="800" height="544" rx="56"
+        fill="none" stroke="#ff7a59" stroke-width="40"/>
+  <!-- Two reel circles -->
+  <circle cx="304" cy="512" r="104" fill="none"
+          stroke="#ff7a59" stroke-width="40"/>
+  <circle cx="720" cy="512" r="104" fill="none"
+          stroke="#ff7a59" stroke-width="40"/>
+  <!-- Reel centers -->
+  <circle cx="304" cy="512" r="20" fill="#ff7a59"/>
+  <circle cx="720" cy="512" r="20" fill="#ff7a59"/>
+  <!-- MT label, centered between reels -->
+  <text x="512" y="552"
+        text-anchor="middle"
+        font-family="ui-sans-serif, 'Segoe UI', system-ui, sans-serif"
+        font-size="160"
+        font-weight="800"
+        letter-spacing="8"
+        fill="#ff7a59">MT</text>
+  <!-- Bottom tape window -->
+  <rect x="304" y="660" width="416" height="24" rx="12" fill="#ff7a59" opacity="0.4"/>
+</svg>

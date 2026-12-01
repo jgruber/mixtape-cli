@@ -32,11 +32,7 @@
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
-      "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "resources": [
-      "../vendor/**/*"
     ],
     "shortDescription": "Spotify playlists into your Mixxx library",
     "longDescription": "Mixtape turns a Spotify playlist URL into a Mixxx set: audio downloaded, tagged, rescanned, and sequenced into a Mixxx playlist. Also includes a metadata cleanup assistant.",
