@@ -1,0 +1,25 @@
+target/
+dist/
+*.log
+.DS_Store
+Thumbs.db
+
+# Vendored binaries fetched at build time
+vendor/windows/*.exe
+vendor/linux/yt-dlp
+vendor/linux/ffmpeg
+vendor/macos/
+
+# Secrets, local config
+.env
+.env.*
+!.env.example
+
+# Tauri build output
+src-tauri/target/
+src-tauri/gen/
+
+# IDE
+.vscode/
+.idea/
+*.swp

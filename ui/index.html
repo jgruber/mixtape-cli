@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mixtape</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div class="brand">Mixtape</div>
+    <nav>
+      <button class="tab active" data-view="make">Make a set</button>
+      <button class="tab" data-view="doctor">Clean up library</button>
+      <button class="tab" data-view="settings">Settings</button>
+    </nav>
+    <div id="mixxx-pill" class="pill pill-warn">Checking Mixxx…</div>
+  </header>
+
+  <main>
+    <!-- View: Make a set -->
+    <section class="view" id="view-make">
+      <h1>Turn a Spotify playlist into a Mixxx set</h1>
+      <p class="lede">Paste a public Spotify playlist URL. Mixtape downloads
+      the tracks, tags them, rescans your Mixxx library, and builds the
+      playlist in order.</p>
+
+      <form id="make-form">
+        <label>
+          <span>Spotify playlist URL</span>
+          <input type="url" id="spotify-url" placeholder="https://open.spotify.com/playlist/…" required>
+        </label>
+        <label>
+          <span>Mixxx playlist name <em>(leave blank for the Spotify name)</em></span>
+          <input type="text" id="playlist-name" placeholder="Friday night set">
+        </label>
+        <button class="go" type="submit">Make the set</button>
+      </form>
+
+      <div id="progress" class="progress hidden">
+        <h2 id="progress-title">Working…</h2>
+        <ul id="progress-list"></ul>
+      </div>
+    </section>
+
+    <!-- View: Doctor -->
+    <section class="view hidden" id="view-doctor">
+      <h1>Clean up your Mixxx library</h1>
+      <p class="lede">Mixtape finds broken paths, duplicates, missing tags,
+      and stale history playlists. You approve each fix.</p>
+      <button id="doctor-scan" class="go">Scan now</button>
+      <div id="findings"></div>
+    </section>
+
+    <!-- View: Settings -->
+    <section class="view hidden" id="view-settings">
+      <h1>Settings</h1>
+      <div class="setting">
+        <strong>Mixxx settings folder</strong>
+        <div id="mixxx-path" class="path mono">(detecting…)</div>
+        <button id="pick-mixxx">Change…</button>
+      </div>
+      <div class="setting">
+        <strong>Library destination</strong>
+        <div id="dest-path" class="path mono">(not set)</div>
+        <button id="pick-dest">Pick folder…</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

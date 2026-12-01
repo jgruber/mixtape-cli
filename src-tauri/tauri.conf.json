@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mixtape",
+  "version": "0.0.1",
+  "identifier": "org.grubernet.mixtape",
+  "build": {
+    "frontendDist": "../ui",
+    "devUrl": null
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mixtape",
+        "width": 900,
+        "height": 640,
+        "minWidth": 720,
+        "minHeight": 520,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis", "deb", "appimage"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "../vendor/**/*"
+    ],
+    "shortDescription": "Spotify playlists into your Mixxx library",
+    "longDescription": "Mixtape turns a Spotify playlist URL into a Mixxx set: audio downloaded, tagged, rescanned, and sequenced into a Mixxx playlist. Also includes a metadata cleanup assistant.",
+    "category": "Music",
+    "publisher": "Gruber",
+    "windows": {
+      "wix": {
+        "language": "en-US"
+      }
+    },
+    "linux": {
+      "deb": {
+        "depends": []
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<MixxxControllerPreset mixxxVersion="2.4.0+" schemaVersion="1">
+  <info>
+    <name>Mixtape</name>
+    <author>John Gruber</author>
+    <description>Receives a single CC from the Mixtape app and triggers a library rescan.</description>
+  </info>
+  <controller id="Mixtape">
+    <scriptfiles>
+      <file filename="Mixtape.scripts.js" functionprefix="Mixtape"/>
+    </scriptfiles>
+    <controls>
+      <control>
+        <group>[Library]</group>
+        <key>Mixtape.onRescanTrigger</key>
+        <description>Mixtape rescan trigger</description>
+        <status>0xB0</status>
+        <midino>0x7E</midino>
+        <options>
+          <script-binding/>
+        </options>
+      </control>
+    </controls>
+    <outputs/>
+  </controller>
+</MixxxControllerPreset>
