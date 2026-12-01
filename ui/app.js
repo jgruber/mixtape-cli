@@ -162,6 +162,7 @@ function wizardClose(ok) {
 // ---------- Pipeline ----------
 
 const PROGRESS_LABELS = {
+  accepted:            (p) => `✓ Backend received request: ${p.message}`,
   resolving_playlist:  (p) => "Reading the Spotify playlist…",
   playlist_resolved:   (p) => `Found ${p.track_count} tracks — queuing downloads`,
   downloading_track:   (p) => `${pad2(p.position)}. ${p.title}${p.pct ? ` — ${p.pct.toFixed(1)}%` : ""}`,
@@ -199,7 +200,17 @@ async function startMixtape(ev) {
   const perTrack = new Map(); // position → <li>
   pipelineUnlisten = await listen("pipeline/progress", (ev) => {
     const p = ev.payload;
+    console.log("[pipeline/progress]", p);
     const label = (PROGRESS_LABELS[p.kind] ?? ((p) => JSON.stringify(p)))(p);
+    if (p.kind === "accepted") {
+      // Append as a dim list line so the user can SEE events arrived
+      // even before the pipeline itself kicks off.
+      const li = document.createElement("li");
+      li.textContent = label;
+      li.className = "ok";
+      $("#progress-list").appendChild(li);
+      return;
+    }
     if (p.kind === "resolving_playlist" || p.kind === "playlist_resolved") {
       $("#progress-title").textContent = label;
       return;

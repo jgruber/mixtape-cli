@@ -205,8 +205,19 @@ async fn start_mixtape(
     name: Option<String>,
 ) -> Result<String, String> {
     let name = name.and_then(|n| if n.is_empty() { None } else { Some(n) });
+    tracing::info!(%url, ?name, "start_mixtape invoked");
+    // Fire an immediate "we got your request" ping so the UI confirms
+    // IPC round-trip works before the pipeline itself starts.
+    let _ = app.emit(
+        "pipeline/progress",
+        serde_json::json!({
+            "kind": "accepted",
+            "message": format!("received url={url}")
+        }),
+    );
     tokio::spawn(async move {
         if let Err(e) = run_pipeline(app.clone(), url, name).await {
+            tracing::error!(error = %e, "run_pipeline failed");
             let _ = app.emit(
                 "pipeline/progress",
                 serde_json::json!({ "kind": "pipeline_failed", "reason": e }),
@@ -216,12 +227,29 @@ async fn start_mixtape(
     Ok("run".into())
 }
 
+/// Round-trip test. Returns immediately and also emits a test event so
+/// the UI can verify BOTH directions of the Tauri IPC in one click.
+#[tauri::command]
+async fn ping(app: AppHandle) -> Result<String, String> {
+    tracing::info!("ping invoked");
+    let _ = app.emit("pipeline/progress", serde_json::json!({
+        "kind": "accepted",
+        "message": "ping event fired from Rust"
+    }));
+    Ok("pong".into())
+}
+
 async fn run_pipeline(
     app: AppHandle,
     url: String,
     override_name: Option<String>,
 ) -> Result<(), String> {
-    let c = cfg::load().map_err(|e| e.to_string())?;
+    tracing::info!("run_pipeline: entered");
+    let c = cfg::load().map_err(|e| {
+        tracing::error!(error = %e, "run_pipeline: config load failed");
+        e.to_string()
+    })?;
+    tracing::info!("run_pipeline: config loaded");
     let http = reqwest::Client::builder()
         .user_agent(mixtape_core::spotify::client::USER_AGENT)
         .build()
@@ -230,6 +258,7 @@ async fn run_pipeline(
     // Always safe: embed path needs no auth, API path only engages if
     // the user set credentials in settings.
     let spotify = build_api_client(&c, &http);
+    tracing::info!(have_api = spotify.is_some(), "run_pipeline: auth built");
 
     // Resolve vendor paths; refuse to start if yt-dlp/ffmpeg aren't ready.
     let vdir = vendor::vendor_dir();
@@ -239,6 +268,7 @@ async fn run_pipeline(
         .clone()
         .or_else(|| vdir.as_deref().and_then(vendor::ytdlp::local_path).filter(|p| p.exists()))
         .ok_or_else(|| "yt-dlp not installed — run the first-launch setup".to_string())?;
+    tracing::info!(yt_dlp = %yt_dlp.display(), "run_pipeline: yt-dlp located");
     let ffmpeg = c
         .paths
         .ffmpeg
@@ -265,8 +295,12 @@ async fn run_pipeline(
 
     let app_for_cb = app.clone();
     let on_progress: Arc<dyn Fn(Progress) + Send + Sync> = Arc::new(move |p| {
-        let _ = app_for_cb.emit("pipeline/progress", &p);
+        tracing::debug!(?p, "pipeline progress event");
+        if let Err(e) = app_for_cb.emit("pipeline/progress", &p) {
+            tracing::error!(error = %e, "emit pipeline/progress failed");
+        }
     });
+    tracing::info!("run_pipeline: entering pipeline::run");
 
     let result: PipelineResult = pipeline::run(
         PipelineOptions {
@@ -404,6 +438,7 @@ fn main() {
             mixxx_push,
             mixxx_rescan,
             doctor_scan,
+            ping,
         ])
         .setup(|app| {
             tracing::info!("mixtape app starting");
