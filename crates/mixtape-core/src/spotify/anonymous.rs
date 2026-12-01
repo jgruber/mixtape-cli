@@ -54,11 +54,12 @@ impl AnonymousAuth {
         Self::with_table(http, super::secrets::SecretTable::load())
     }
 
-    pub fn with_table(
-        http: reqwest::Client,
-        secrets: super::secrets::SecretTable,
-    ) -> Self {
-        Self { secrets, http, cached: Mutex::new(None) }
+    pub fn with_table(http: reqwest::Client, secrets: super::secrets::SecretTable) -> Self {
+        Self {
+            secrets,
+            http,
+            cached: Mutex::new(None),
+        }
     }
 
     pub fn secret_source(&self) -> super::secrets::Source {
@@ -79,11 +80,7 @@ impl AnonymousAuth {
         Err(last_err.unwrap_or(SpotifyAuthError::AnonymousBlocked))
     }
 
-    async fn try_version(
-        &self,
-        ver: u32,
-        raw: &[u8],
-    ) -> Result<BearerToken, SpotifyAuthError> {
+    async fn try_version(&self, ver: u32, raw: &[u8]) -> Result<BearerToken, SpotifyAuthError> {
         let key = derive_totp_key(raw);
         let server_time_s = self.server_time_s().await?;
         let code = totp_at(&key, server_time_s);
@@ -109,8 +106,8 @@ impl AnonymousAuth {
                 "token endpoint returned {status}: {body}"
             )));
         }
-        let v: serde_json::Value = serde_json::from_str(&body)
-            .map_err(|e| SpotifyAuthError::Parse(e.to_string()))?;
+        let v: serde_json::Value =
+            serde_json::from_str(&body).map_err(|e| SpotifyAuthError::Parse(e.to_string()))?;
         let access = v
             .get("accessToken")
             .and_then(|x| x.as_str())
@@ -165,7 +162,9 @@ impl SpotifyAuth for AnonymousAuth {
         *self.cached.lock().unwrap() = Some(fresh.clone());
         Ok(fresh)
     }
-    fn kind(&self) -> &'static str { "anonymous" }
+    fn kind(&self) -> &'static str {
+        "anonymous"
+    }
 }
 
 /// Deobfuscate a raw TOTP secret from the Spotify web player bundle.

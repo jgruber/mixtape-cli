@@ -38,7 +38,10 @@ impl Db {
         )?;
         conn.busy_timeout(Duration::from_secs(5))?;
         // Don't force WAL — Mixxx owns the journal mode; respect theirs.
-        Ok(Self { conn, db_path: path })
+        Ok(Self {
+            conn,
+            db_path: path,
+        })
     }
 
     /// Read-only variant for the scan/report path.
@@ -49,7 +52,10 @@ impl Db {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
         )?;
         conn.busy_timeout(Duration::from_secs(5))?;
-        Ok(Self { conn, db_path: path })
+        Ok(Self {
+            conn,
+            db_path: path,
+        })
     }
 
     /// Where the DB file lives — handy for siblings like `mixxx.cfg`.
@@ -65,9 +71,7 @@ impl Db {
         let Some(parent) = self.db_path.parent() else {
             return false;
         };
-        MIXXX_LOCK_FILENAMES
-            .iter()
-            .any(|f| parent.join(f).exists())
+        MIXXX_LOCK_FILENAMES.iter().any(|f| parent.join(f).exists())
     }
 
     /// Copy the live DB to `mixxxdb.sqlite.mixtape-backup-<timestamp>`

@@ -7,11 +7,11 @@
 //! No HTTP, no downloads, no process spawning for anything but Mixxx
 //! itself. This crate is the "glue to the DJ's live rig."
 
-pub mod paths;
+pub mod cleanup;
 pub mod db;
+pub mod paths;
 pub mod playlist;
 pub mod rescan;
-pub mod cleanup;
 
-pub use paths::MixxxPaths;
 pub use db::Db;
+pub use paths::MixxxPaths;

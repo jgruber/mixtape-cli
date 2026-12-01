@@ -9,18 +9,14 @@ use std::path::{Path, PathBuf};
 
 use super::target::{Arch, Os, Target};
 
-const RELEASE_BASE: &str =
-    "https://github.com/eugeneware/ffmpeg-static/releases/download/b4.4";
+const RELEASE_BASE: &str = "https://github.com/eugeneware/ffmpeg-static/releases/download/b4.4";
 
 pub fn local_path(vendor_dir: &Path) -> Option<PathBuf> {
     let t = super::target::current()?;
     Some(vendor_dir.join(format!("ffmpeg{}", t.exe_suffix())))
 }
 
-pub async fn ensure(
-    http: &reqwest::Client,
-    vendor_dir: &Path,
-) -> anyhow::Result<PathBuf> {
+pub async fn ensure(http: &reqwest::Client, vendor_dir: &Path) -> anyhow::Result<PathBuf> {
     let target = super::target::current()
         .ok_or_else(|| anyhow::anyhow!("no ffmpeg binary available for this platform"))?;
     let path = local_path(vendor_dir)

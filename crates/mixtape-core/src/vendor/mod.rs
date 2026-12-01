@@ -18,9 +18,9 @@
 
 use std::path::PathBuf;
 
-pub mod target;
 pub mod deno;
 pub mod ffmpeg;
+pub mod target;
 pub mod ytdlp;
 
 /// Directory where we cache downloaded vendor binaries.
@@ -41,8 +41,7 @@ pub struct VendorStatus {
 }
 
 pub fn status() -> anyhow::Result<VendorStatus> {
-    let dir = vendor_dir()
-        .ok_or_else(|| anyhow::anyhow!("no data directory on this platform"))?;
+    let dir = vendor_dir().ok_or_else(|| anyhow::anyhow!("no data directory on this platform"))?;
     Ok(VendorStatus {
         yt_dlp: ytdlp::local_path(&dir).filter(|p| p.exists()),
         ffmpeg: ffmpeg::local_path(&dir).filter(|p| p.exists()),

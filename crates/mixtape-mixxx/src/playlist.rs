@@ -38,9 +38,7 @@ pub fn upsert(db: &mut Db, spec: PlaylistSpec<'_>) -> anyhow::Result<UpsertResul
     if spec.name.chars().count() > 48 {
         // Mixxx's VARCHAR(48) will truncate silently — refuse up front
         // so the user sees why.
-        anyhow::bail!(
-            "playlist name is longer than 48 characters, which Mixxx truncates"
-        );
+        anyhow::bail!("playlist name is longer than 48 characters, which Mixxx truncates");
     }
     let ordered: Vec<PathBuf> = spec.ordered_paths.to_vec();
     let name = spec.name.to_string();
@@ -128,10 +126,7 @@ pub fn library_id_for_path(db: &Db, path: &Path) -> anyhow::Result<Option<i64>> 
     library_id_for_path_conn(db.conn(), path)
 }
 
-fn library_id_for_path_tx(
-    tx: &Transaction<'_>,
-    path: &Path,
-) -> anyhow::Result<Option<i64>> {
+fn library_id_for_path_tx(tx: &Transaction<'_>, path: &Path) -> anyhow::Result<Option<i64>> {
     library_id_for_path_conn(tx, path)
 }
 
@@ -193,17 +188,17 @@ mod tests {
         let path = dir.path().join("mixxxdb.sqlite");
         let conn = rusqlite::Connection::open(&path).unwrap();
         conn.execute_batch(CREATE_TABLES).unwrap();
-        let db = Db { conn, db_path: path };
+        let db = Db {
+            conn,
+            db_path: path,
+        };
         (db, dir)
     }
 
     #[test]
     fn upsert_creates_and_fills_in_order() {
         let (mut db, _dir) = db_with_fixture();
-        let ids = seed_tracks(
-            &db.conn,
-            &["/music/a.m4a", "/music/b.m4a", "/music/c.m4a"],
-        );
+        let ids = seed_tracks(&db.conn, &["/music/a.m4a", "/music/b.m4a", "/music/c.m4a"]);
         assert_eq!(ids.len(), 3);
 
         let paths = vec![
@@ -213,7 +208,10 @@ mod tests {
         ];
         let result = upsert(
             &mut db,
-            PlaylistSpec { name: "Set Friday", ordered_paths: &paths },
+            PlaylistSpec {
+                name: "Set Friday",
+                ordered_paths: &paths,
+            },
         )
         .unwrap();
 
@@ -283,13 +281,13 @@ mod tests {
     fn upsert_reports_missing_paths_but_still_writes_the_rest() {
         let (mut db, _dir) = db_with_fixture();
         let _ = seed_tracks(&db.conn, &["/known.m4a"]);
-        let paths = vec![
-            PathBuf::from("/known.m4a"),
-            PathBuf::from("/unknown.m4a"),
-        ];
+        let paths = vec![PathBuf::from("/known.m4a"), PathBuf::from("/unknown.m4a")];
         let r = upsert(
             &mut db,
-            PlaylistSpec { name: "Partial", ordered_paths: &paths },
+            PlaylistSpec {
+                name: "Partial",
+                ordered_paths: &paths,
+            },
         )
         .unwrap();
         assert_eq!(r.tracks_written, 1);
@@ -302,7 +300,10 @@ mod tests {
         let long = "x".repeat(49);
         let err = upsert(
             &mut db,
-            PlaylistSpec { name: &long, ordered_paths: &[] },
+            PlaylistSpec {
+                name: &long,
+                ordered_paths: &[],
+            },
         )
         .unwrap_err();
         assert!(err.to_string().contains("48"));

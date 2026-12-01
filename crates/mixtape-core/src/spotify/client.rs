@@ -4,8 +4,7 @@ use std::sync::Arc;
 
 use super::auth::{SpotifyAuth, SpotifyAuthError};
 
-pub const USER_AGENT: &str =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+pub const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
      (KHTML, like Gecko) Chrome/126.0 Safari/537.36 Mixtape/0.0.1";
 
 pub struct SpotifyClient {
@@ -94,5 +93,7 @@ impl SpotifyAuth for HybridAuth {
             }
         }
     }
-    fn kind(&self) -> &'static str { "hybrid" }
+    fn kind(&self) -> &'static str {
+        "hybrid"
+    }
 }

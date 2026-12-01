@@ -1,7 +1,7 @@
 //! Fetch a Spotify playlist's track list via the public Web API.
 
-use crate::{SpotifyPlaylist, SpotifyTrack};
 use super::client::SpotifyClient;
+use crate::{SpotifyPlaylist, SpotifyTrack};
 
 /// Accept any of:
 ///   - `https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M`
@@ -43,7 +43,11 @@ pub async fn fetch_playlist(
     let path = format!("playlists/{id}?fields={}", urlencode(fields));
     let v = client.get_json(&path).await?;
 
-    let name = v.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let name = v
+        .get("name")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
     let owner = v
         .get("owner")
         .and_then(|o| o.get("display_name"))
@@ -63,16 +67,15 @@ pub async fn fetch_playlist(
         for item in items {
             let Some(t) = item.get("track") else { continue };
             // Local tracks and deleted tracks surface with null fields; skip.
-            let Some(tid) = t.get("id").and_then(|x| x.as_str()) else { continue };
+            let Some(tid) = t.get("id").and_then(|x| x.as_str()) else {
+                continue;
+            };
             let title = t
                 .get("name")
                 .and_then(|x| x.as_str())
                 .unwrap_or("Unknown")
                 .to_string();
-            let duration_ms = t
-                .get("duration_ms")
-                .and_then(|x| x.as_u64())
-                .unwrap_or(0) as u32;
+            let duration_ms = t.get("duration_ms").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
             let artist = t
                 .get("artists")
                 .and_then(|x| x.as_array())
@@ -100,7 +103,9 @@ pub async fn fetch_playlist(
             position += 1;
         }
 
-        let Some(next) = page.get("next").and_then(|x| x.as_str()) else { break };
+        let Some(next) = page.get("next").and_then(|x| x.as_str()) else {
+            break;
+        };
         if next.is_empty() {
             break;
         }

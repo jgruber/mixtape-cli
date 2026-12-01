@@ -44,20 +44,30 @@ pub struct SecretTable {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub enum Source { Env, File, BuiltIn }
+pub enum Source {
+    Env,
+    File,
+    BuiltIn,
+}
 
 impl SecretTable {
     /// Load the best available secret table.
     pub fn load() -> Self {
         if let Ok(path) = std::env::var("MIXTAPE_SECRETS_FILE") {
             if let Ok(t) = Self::from_file(Path::new(&path)) {
-                return Self { source: Source::Env, ..t };
+                return Self {
+                    source: Source::Env,
+                    ..t
+                };
             }
         }
         if let Some(path) = default_path() {
             if path.exists() {
                 if let Ok(t) = Self::from_file(&path) {
-                    return Self { source: Source::File, ..t };
+                    return Self {
+                        source: Source::File,
+                        ..t
+                    };
                 }
             }
         }
@@ -85,7 +95,10 @@ impl SecretTable {
         }
         // Newest first regardless of file order.
         entries.sort_by(|a, b| b.0.cmp(&a.0));
-        Ok(Self { source: Source::File, entries })
+        Ok(Self {
+            source: Source::File,
+            entries,
+        })
     }
 }
 
@@ -100,8 +113,7 @@ pub fn save(table: &SecretTable, path: Option<&Path>) -> anyhow::Result<PathBuf>
     use base64::Engine;
     let path = match path {
         Some(p) => p.to_path_buf(),
-        None => default_path()
-            .ok_or_else(|| anyhow::anyhow!("no config dir on this platform"))?,
+        None => default_path().ok_or_else(|| anyhow::anyhow!("no config dir on this platform"))?,
     };
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -148,19 +160,23 @@ pub async fn scrape(http: &reqwest::Client) -> anyhow::Result<SecretTable> {
 
     let entries = extract_secrets(&bundle)?;
     if entries.is_empty() {
-        anyhow::bail!("scraped bundle but found no TOTP entries — Spotify may have changed the layout");
+        anyhow::bail!(
+            "scraped bundle but found no TOTP entries — Spotify may have changed the layout"
+        );
     }
-    let mut table = SecretTable { source: Source::BuiltIn, entries };
+    let mut table = SecretTable {
+        source: Source::BuiltIn,
+        entries,
+    };
     table.entries.sort_by(|a, b| b.0.cmp(&a.0));
     Ok(table)
 }
 
 fn find_web_player_js(html: &str) -> Option<String> {
     // Match: https://open.spotifycdn.com/cdn/build/web-player/web-player.<hash>.js
-    let re = Regex::new(
-        r"https://open\.spotifycdn\.com/cdn/build/web-player/web-player\.[a-f0-9]+\.js",
-    )
-    .ok()?;
+    let re =
+        Regex::new(r"https://open\.spotifycdn\.com/cdn/build/web-player/web-player\.[a-f0-9]+\.js")
+            .ok()?;
     re.find(html).map(|m| m.as_str().to_owned())
 }
 
@@ -170,12 +186,8 @@ fn find_web_player_js(html: &str) -> Option<String> {
 /// `\t`, `\r`, `\0`). Anything exotic (hex, unicode) would require a
 /// real parser; Spotify's current secrets use only simple escapes.
 pub fn extract_secrets(js: &str) -> anyhow::Result<Vec<(u32, Vec<u8>)>> {
-    let re_single = Regex::new(
-        r#"\{secret:'((?:\\.|[^'\\])*)',version:(\d+)\}"#,
-    )?;
-    let re_double = Regex::new(
-        r#"\{secret:"((?:\\.|[^"\\])*)",version:(\d+)\}"#,
-    )?;
+    let re_single = Regex::new(r#"\{secret:'((?:\\.|[^'\\])*)',version:(\d+)\}"#)?;
+    let re_double = Regex::new(r#"\{secret:"((?:\\.|[^"\\])*)",version:(\d+)\}"#)?;
     let mut out = Vec::new();
     let mut seen_versions = std::collections::HashSet::new();
     for re in [&re_single, &re_double] {

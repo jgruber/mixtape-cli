@@ -51,17 +51,14 @@ impl ClientCredentialsAuth {
                 "credentials token endpoint returned {status}: {body}"
             )));
         }
-        let v: serde_json::Value = serde_json::from_str(&body)
-            .map_err(|e| SpotifyAuthError::Parse(e.to_string()))?;
+        let v: serde_json::Value =
+            serde_json::from_str(&body).map_err(|e| SpotifyAuthError::Parse(e.to_string()))?;
         let access = v
             .get("access_token")
             .and_then(|x| x.as_str())
             .ok_or_else(|| SpotifyAuthError::Parse("no access_token".into()))?
             .to_owned();
-        let expires_in = v
-            .get("expires_in")
-            .and_then(|x| x.as_u64())
-            .unwrap_or(3600);
+        let expires_in = v.get("expires_in").and_then(|x| x.as_u64()).unwrap_or(3600);
         Ok(BearerToken {
             access_token: access,
             expires_at: SystemTime::now() + Duration::from_secs(expires_in),
@@ -81,5 +78,7 @@ impl SpotifyAuth for ClientCredentialsAuth {
         *self.cached.lock().unwrap() = Some(fresh.clone());
         Ok(fresh)
     }
-    fn kind(&self) -> &'static str { "credentials" }
+    fn kind(&self) -> &'static str {
+        "credentials"
+    }
 }

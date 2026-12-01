@@ -46,8 +46,7 @@ impl Default for YtdlOptions {
 /// yt-dlp args that avoid PoT-gated player clients when we don't have a
 /// JS runtime available. tv_embedded is the most reliable for music
 /// content; web_safari is a secondary; default is the final fallback.
-pub const PLAYER_CLIENT_FALLBACK: &str =
-    "youtube:player_client=tv_embedded,web_safari,default";
+pub const PLAYER_CLIENT_FALLBACK: &str = "youtube:player_client=tv_embedded,web_safari,default";
 
 pub async fn fetch_track(
     track: &SpotifyTrack,
@@ -56,7 +55,10 @@ pub async fn fetch_track(
     mut on_progress: impl FnMut(f32) + Send + 'static,
 ) -> anyhow::Result<DownloadedTrack> {
     std::fs::create_dir_all(dest_dir)?;
-    let search = format!("ytsearch{}:{} {}", opts.search_depth, track.artist, track.title);
+    let search = format!(
+        "ytsearch{}:{} {}",
+        opts.search_depth, track.artist, track.title
+    );
     let outtmpl = dest_dir
         .join(filename_template(track, &opts.audio_format))
         .to_string_lossy()
@@ -80,13 +82,17 @@ pub async fn fetch_track(
                 "--progress-template",
                 "PROGRESS %(progress._percent_str)s",
                 "-x",
-                "--audio-format", &audio_format,
-                "--audio-quality", "0",
+                "--audio-format",
+                &audio_format,
+                "--audio-quality",
+                "0",
                 "--embed-metadata",
                 "--embed-thumbnail",
                 "--no-playlist",
-                "--extractor-args", PLAYER_CLIENT_FALLBACK,
-                "-o", &outtmpl,
+                "--extractor-args",
+                PLAYER_CLIENT_FALLBACK,
+                "-o",
+                &outtmpl,
                 &search,
             ]);
             if let Some(ff) = ffmpeg.as_ref() {
@@ -96,10 +102,7 @@ pub async fn fetch_track(
                 // yt-dlp accepts `--js-runtimes deno:/path/to/deno` to
                 // enable the real JS engine path, which unlocks PoT
                 // token generation and HD stream signature deciphering.
-                cmd.args([
-                    "--js-runtimes".to_string(),
-                    format!("deno:{}", d.display()),
-                ]);
+                cmd.args(["--js-runtimes".to_string(), format!("deno:{}", d.display())]);
             }
             for a in &extra_args {
                 cmd.arg(a);
@@ -135,7 +138,12 @@ pub async fn fetch_track(
         "yt-dlp failed for {} — {}. Tried no-cookies and detected browsers.\nLast stderr: {}",
         track.title,
         pot_hint(&out1.stderr),
-        out1.stderr.lines().rev().take(3).collect::<Vec<_>>().join(" | ")
+        out1.stderr
+            .lines()
+            .rev()
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" | ")
     )
 }
 
@@ -288,26 +296,54 @@ fn detect_browsers() -> Vec<Browser> {
     #[cfg(target_os = "windows")]
     {
         if let Some(local) = dirs::data_local_dir() {
-            if local.join(r"Google\Chrome\User Data").exists() { found.push(Browser::Chrome); }
-            if local.join(r"Microsoft\Edge\User Data").exists() { found.push(Browser::Edge); }
-            if local.join(r"BraveSoftware\Brave-Browser\User Data").exists() { found.push(Browser::Brave); }
+            if local.join(r"Google\Chrome\User Data").exists() {
+                found.push(Browser::Chrome);
+            }
+            if local.join(r"Microsoft\Edge\User Data").exists() {
+                found.push(Browser::Edge);
+            }
+            if local
+                .join(r"BraveSoftware\Brave-Browser\User Data")
+                .exists()
+            {
+                found.push(Browser::Brave);
+            }
         }
         if let Some(roaming) = dirs::data_dir() {
-            if roaming.join(r"Mozilla\Firefox\Profiles").exists() { found.push(Browser::Firefox); }
+            if roaming.join(r"Mozilla\Firefox\Profiles").exists() {
+                found.push(Browser::Firefox);
+            }
         }
     }
     #[cfg(target_os = "linux")]
     if let Some(home) = dirs::home_dir() {
-        if home.join(".config/google-chrome").exists() { found.push(Browser::Chrome); }
-        if home.join(".config/chromium").exists() { found.push(Browser::Chromium); }
-        if home.join(".config/BraveSoftware/Brave-Browser").exists() { found.push(Browser::Brave); }
-        if home.join(".mozilla/firefox").exists() { found.push(Browser::Firefox); }
+        if home.join(".config/google-chrome").exists() {
+            found.push(Browser::Chrome);
+        }
+        if home.join(".config/chromium").exists() {
+            found.push(Browser::Chromium);
+        }
+        if home.join(".config/BraveSoftware/Brave-Browser").exists() {
+            found.push(Browser::Brave);
+        }
+        if home.join(".mozilla/firefox").exists() {
+            found.push(Browser::Firefox);
+        }
     }
     #[cfg(target_os = "macos")]
     if let Some(home) = dirs::home_dir() {
-        if home.join("Library/Application Support/Google/Chrome").exists() { found.push(Browser::Chrome); }
-        if home.join("Library/Application Support/Firefox").exists() { found.push(Browser::Firefox); }
-        if home.join("Library/Safari").exists() { found.push(Browser::Safari); }
+        if home
+            .join("Library/Application Support/Google/Chrome")
+            .exists()
+        {
+            found.push(Browser::Chrome);
+        }
+        if home.join("Library/Application Support/Firefox").exists() {
+            found.push(Browser::Firefox);
+        }
+        if home.join("Library/Safari").exists() {
+            found.push(Browser::Safari);
+        }
     }
     found
 }

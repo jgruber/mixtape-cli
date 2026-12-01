@@ -61,7 +61,11 @@ impl MixxxPaths {
         }
         #[cfg(target_os = "macos")]
         if let Some(home) = dirs::home_dir() {
-            out.push(home.join("Library/Containers/org.mixxx.mixxx/Data/Library/Application Support/Mixxx"));
+            out.push(
+                home.join(
+                    "Library/Containers/org.mixxx.mixxx/Data/Library/Application Support/Mixxx",
+                ),
+            );
             out.push(home.join("Library/Application Support/Mixxx"));
         }
         out

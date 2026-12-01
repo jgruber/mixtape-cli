@@ -20,9 +20,7 @@ use tauri::{AppHandle, Emitter};
 
 use mixtape_core::config::{self as cfg, Config};
 use mixtape_core::pipeline::{self, PipelineOptions, PipelineResult};
-use mixtape_core::spotify::{
-    AnonymousAuth, ClientCredentialsAuth, HybridAuth, SpotifyClient,
-};
+use mixtape_core::spotify::{AnonymousAuth, ClientCredentialsAuth, HybridAuth, SpotifyClient};
 use mixtape_core::vendor;
 use mixtape_core::Progress;
 
@@ -96,23 +94,16 @@ enum VendorProgress {
 /// Install any missing vendor binaries. Emits `vendor/progress` events
 /// so the UI can draw a wizard.
 #[tauri::command]
-async fn vendor_install(
-    app: AppHandle,
-    include_deno: bool,
-) -> Result<(), String> {
+async fn vendor_install(app: AppHandle, include_deno: bool) -> Result<(), String> {
     let _ = app.emit("vendor/progress", VendorProgress::Starting);
     let http = reqwest::Client::builder()
         .user_agent(mixtape_core::spotify::client::USER_AGENT)
         .build()
         .map_err(|e| e.to_string())?;
-    let dir = vendor::vendor_dir()
-        .ok_or_else(|| "no data directory on this platform".to_string())?;
+    let dir =
+        vendor::vendor_dir().ok_or_else(|| "no data directory on this platform".to_string())?;
 
-    async fn do_one<F, Fut>(
-        app: &AppHandle,
-        tool: &str,
-        f: F,
-    ) -> Result<(), String>
+    async fn do_one<F, Fut>(app: &AppHandle, tool: &str, f: F) -> Result<(), String>
     where
         F: FnOnce() -> Fut,
         Fut: std::future::Future<Output = anyhow::Result<PathBuf>>,
@@ -232,10 +223,13 @@ async fn start_mixtape(
 #[tauri::command]
 async fn ping(app: AppHandle) -> Result<String, String> {
     tracing::info!("ping invoked");
-    let _ = app.emit("pipeline/progress", serde_json::json!({
-        "kind": "accepted",
-        "message": "ping event fired from Rust"
-    }));
+    let _ = app.emit(
+        "pipeline/progress",
+        serde_json::json!({
+            "kind": "accepted",
+            "message": "ping event fired from Rust"
+        }),
+    );
     Ok("pong".into())
 }
 
@@ -266,14 +260,18 @@ async fn run_pipeline(
         .paths
         .yt_dlp
         .clone()
-        .or_else(|| vdir.as_deref().and_then(vendor::ytdlp::local_path).filter(|p| p.exists()))
+        .or_else(|| {
+            vdir.as_deref()
+                .and_then(vendor::ytdlp::local_path)
+                .filter(|p| p.exists())
+        })
         .ok_or_else(|| "yt-dlp not installed — run the first-launch setup".to_string())?;
     tracing::info!(yt_dlp = %yt_dlp.display(), "run_pipeline: yt-dlp located");
-    let ffmpeg = c
-        .paths
-        .ffmpeg
-        .clone()
-        .or_else(|| vdir.as_deref().and_then(vendor::ffmpeg::local_path).filter(|p| p.exists()));
+    let ffmpeg = c.paths.ffmpeg.clone().or_else(|| {
+        vdir.as_deref()
+            .and_then(vendor::ffmpeg::local_path)
+            .filter(|p| p.exists())
+    });
     let deno = vdir
         .as_deref()
         .and_then(vendor::deno::local_path)
@@ -347,10 +345,7 @@ fn build_api_client(c: &Config, http: &reqwest::Client) -> Option<SpotifyClient>
 // ---------- Mixxx ----------
 
 #[tauri::command]
-async fn mixxx_push(
-    name: String,
-    dir: String,
-) -> Result<serde_json::Value, String> {
+async fn mixxx_push(name: String, dir: String) -> Result<serde_json::Value, String> {
     let dir = PathBuf::from(dir);
     let mut audio: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| e.to_string())?
@@ -419,9 +414,7 @@ async fn mixxx_rescan(
 /// Mixtape.scripts.js; the app bundles these alongside the binary so
 /// the installer is self-contained at runtime.
 #[tauri::command]
-async fn mixxx_install_controller(
-    app: AppHandle,
-) -> Result<Vec<String>, String> {
+async fn mixxx_install_controller(app: AppHandle) -> Result<Vec<String>, String> {
     use tauri::Manager;
     let paths = mixtape_mixxx::MixxxPaths::discover()
         .ok_or_else(|| "no Mixxx install found".to_string())?;
@@ -440,17 +433,19 @@ async fn mixxx_install_controller(
             candidates
         )
     })?;
-    let installed = mixtape_mixxx::rescan::install_controller_files(&paths, src)
-        .map_err(|e| e.to_string())?;
-    Ok(installed.into_iter().map(|p| p.display().to_string()).collect())
+    let installed =
+        mixtape_mixxx::rescan::install_controller_files(&paths, src).map_err(|e| e.to_string())?;
+    Ok(installed
+        .into_iter()
+        .map(|p| p.display().to_string())
+        .collect())
 }
 
 #[tauri::command]
 async fn doctor_scan() -> Result<Vec<mixtape_mixxx::cleanup::Finding>, String> {
     let paths = mixtape_mixxx::MixxxPaths::discover()
         .ok_or_else(|| "no Mixxx install found".to_string())?;
-    let db = mixtape_mixxx::Db::open_readonly(&paths.db_path)
-        .map_err(|e| e.to_string())?;
+    let db = mixtape_mixxx::Db::open_readonly(&paths.db_path).map_err(|e| e.to_string())?;
     mixtape_mixxx::cleanup::scan(&db).map_err(|e| e.to_string())
 }
 
@@ -462,8 +457,7 @@ async fn doctor_apply(
     let paths = mixtape_mixxx::MixxxPaths::discover()
         .ok_or_else(|| "no Mixxx install found".to_string())?;
     let mut db = mixtape_mixxx::Db::open(&paths.db_path).map_err(|e| e.to_string())?;
-    mixtape_mixxx::cleanup::apply(&mut db, &finding_id, &fix_id)
-        .map_err(|e| e.to_string())
+    mixtape_mixxx::cleanup::apply(&mut db, &finding_id, &fix_id).map_err(|e| e.to_string())
 }
 
 // ---------- Entry ----------
@@ -471,8 +465,7 @@ async fn doctor_apply(
 fn main() {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
 

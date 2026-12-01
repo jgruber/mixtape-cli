@@ -74,9 +74,8 @@ pub async fn fetch_playlist(
 }
 
 fn parse_embed_html(html: &str, id: &str) -> Result<SpotifyPlaylist, EmbedError> {
-    let json = extract_next_data(html).ok_or(EmbedError::ShapeChanged(
-        "no __NEXT_DATA__ script tag",
-    ))?;
+    let json =
+        extract_next_data(html).ok_or(EmbedError::ShapeChanged("no __NEXT_DATA__ script tag"))?;
     let data: Value = serde_json::from_str(json)?;
 
     let page_props = data
@@ -92,10 +91,7 @@ fn parse_embed_html(html: &str, id: &str) -> Result<SpotifyPlaylist, EmbedError>
         .pointer("/state/data/entity")
         .ok_or(EmbedError::ShapeChanged("missing state.data.entity"))?;
 
-    let entity_type = entity
-        .get("type")
-        .and_then(|t| t.as_str())
-        .unwrap_or("");
+    let entity_type = entity.get("type").and_then(|t| t.as_str()).unwrap_or("");
     if entity_type != "playlist" {
         return Err(EmbedError::WrongType(entity_type.to_string()));
     }
@@ -136,10 +132,7 @@ fn parse_embed_html(html: &str, id: &str) -> Result<SpotifyPlaylist, EmbedError>
             .and_then(|x| x.as_str())
             .unwrap_or("")
             .to_string();
-        let duration_ms = t
-            .get("duration")
-            .and_then(|x| x.as_u64())
-            .unwrap_or(0) as u32;
+        let duration_ms = t.get("duration").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
         tracks.push(SpotifyTrack {
             id: tid.to_string(),
             title,
@@ -154,12 +147,8 @@ fn parse_embed_html(html: &str, id: &str) -> Result<SpotifyPlaylist, EmbedError>
     // duration is noticeably larger than the sum of visible tracks, the
     // playlist is longer than 50 and we're silently dropping tracks.
     if tracks.len() >= EMBED_TRACKLIST_CAP {
-        let total_runtime_ms = entity
-            .get("duration")
-            .and_then(|x| x.as_u64())
-            .unwrap_or(0);
-        let visible_runtime_ms: u64 =
-            tracks.iter().map(|t| t.duration_ms as u64).sum();
+        let total_runtime_ms = entity.get("duration").and_then(|x| x.as_u64()).unwrap_or(0);
+        let visible_runtime_ms: u64 = tracks.iter().map(|t| t.duration_ms as u64).sum();
         // Allow 1% slack — the entity duration sometimes rounds.
         if total_runtime_ms > visible_runtime_ms + visible_runtime_ms / 100 {
             return Err(EmbedError::Truncated {
@@ -181,13 +170,10 @@ fn extract_next_data(html: &str) -> Option<&str> {
     // The tag is well-formed JSON between the attrs and the closing </script>.
     // Anchoring on the exact id+type keeps us from matching any other
     // <script> tag the page might include.
-    let re = Regex::new(
-        r#"<script id="__NEXT_DATA__" type="application/json">([\s\S]*?)</script>"#,
-    )
-    .ok()?;
-    re.captures(html)
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str())
+    let re =
+        Regex::new(r#"<script id="__NEXT_DATA__" type="application/json">([\s\S]*?)</script>"#)
+            .ok()?;
+    re.captures(html).and_then(|c| c.get(1)).map(|m| m.as_str())
 }
 
 #[cfg(test)]

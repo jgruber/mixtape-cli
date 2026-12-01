@@ -24,14 +24,11 @@ pub fn local_path(vendor_dir: &Path) -> Option<PathBuf> {
 
 /// Download and unpack Deno if it isn't already present. Returns the
 /// absolute path to the extracted binary.
-pub async fn ensure(
-    http: &reqwest::Client,
-    vendor_dir: &Path,
-) -> anyhow::Result<PathBuf> {
+pub async fn ensure(http: &reqwest::Client, vendor_dir: &Path) -> anyhow::Result<PathBuf> {
     let target = super::target::current()
         .ok_or_else(|| anyhow::anyhow!("no Deno binary available for this platform"))?;
-    let path = local_path(vendor_dir)
-        .ok_or_else(|| anyhow::anyhow!("no Deno path for this platform"))?;
+    let path =
+        local_path(vendor_dir).ok_or_else(|| anyhow::anyhow!("no Deno path for this platform"))?;
 
     if path.exists() {
         return Ok(path);

@@ -6,13 +6,13 @@
 //! sitting next to them. A caller that wants Mixxx integration layers
 //! on top via the sibling `mixtape-mixxx` crate.
 
-pub mod spotify;
-pub mod ytdl;
-pub mod tag;
-pub mod m3u;
 pub mod config;
+pub mod m3u;
 pub mod pipeline;
+pub mod spotify;
+pub mod tag;
 pub mod vendor;
+pub mod ytdl;
 
 /// A single track as we know it before download.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -51,10 +51,28 @@ pub struct DownloadedTrack {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Progress {
     ResolvingPlaylist,
-    PlaylistResolved { track_count: u32 },
-    DownloadingTrack { position: u32, title: String, pct: f32 },
-    TrackDone { position: u32, title: String },
-    TrackFailed { position: u32, title: String, reason: String },
-    WritingPlaylist { path: String },
-    AllDone { downloaded: u32, failed: u32 },
+    PlaylistResolved {
+        track_count: u32,
+    },
+    DownloadingTrack {
+        position: u32,
+        title: String,
+        pct: f32,
+    },
+    TrackDone {
+        position: u32,
+        title: String,
+    },
+    TrackFailed {
+        position: u32,
+        title: String,
+        reason: String,
+    },
+    WritingPlaylist {
+        path: String,
+    },
+    AllDone {
+        downloaded: u32,
+        failed: u32,
+    },
 }

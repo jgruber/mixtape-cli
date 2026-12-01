@@ -56,8 +56,8 @@ pub fn load() -> anyhow::Result<Config> {
 }
 
 pub fn save(cfg: &Config) -> anyhow::Result<PathBuf> {
-    let path = default_config_path()
-        .ok_or_else(|| anyhow::anyhow!("no config dir on this platform"))?;
+    let path =
+        default_config_path().ok_or_else(|| anyhow::anyhow!("no config dir on this platform"))?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

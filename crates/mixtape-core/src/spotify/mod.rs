@@ -16,20 +16,20 @@
 //! Everything speaks the same [`SpotifyAuth`] trait. Call sites don't
 //! know which is in use.
 
-pub mod auth;
 pub mod anonymous;
-pub mod credentials;
-pub mod playlist;
-pub mod embed;
+pub mod auth;
 pub mod client;
+pub mod credentials;
+pub mod embed;
+pub mod playlist;
 pub mod secrets;
 
-pub use auth::{BearerToken, SpotifyAuth, SpotifyAuthError};
 pub use anonymous::AnonymousAuth;
-pub use credentials::ClientCredentialsAuth;
+pub use auth::{BearerToken, SpotifyAuth, SpotifyAuthError};
 pub use client::{HybridAuth, SpotifyClient};
-pub use playlist::fetch_playlist;
+pub use credentials::ClientCredentialsAuth;
 pub use embed::{fetch_playlist as fetch_playlist_via_embed, EmbedError};
+pub use playlist::fetch_playlist;
 pub use secrets::SecretTable;
 
 /// Resolve a Spotify playlist via the best-available strategy:

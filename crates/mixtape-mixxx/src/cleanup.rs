@@ -68,9 +68,7 @@ fn scan_missing_files(db: &Db, out: &mut Vec<Finding>) -> anyhow::Result<()> {
     let mut stmt = db
         .conn()
         .prepare("SELECT id, location FROM track_locations WHERE fs_deleted = 1")?;
-    let rows = stmt.query_map([], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
-    })?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
     for row in rows {
         let (id, loc) = row?;
         out.push(Finding {
@@ -86,8 +84,7 @@ fn scan_missing_files(db: &Db, out: &mut Vec<Finding>) -> anyhow::Result<()> {
                 Fix {
                     id: "unlink".into(),
                     label: "Remove from library".into(),
-                    description: "Delete the library and track_locations rows."
-                        .into(),
+                    description: "Delete the library and track_locations rows.".into(),
                 },
                 Fix {
                     id: "clear-fs-deleted".into(),
@@ -111,9 +108,7 @@ fn scan_duplicate_locations(db: &Db, out: &mut Vec<Finding>) -> anyhow::Result<(
          JOIN track_locations l ON l.id = lib.location \
          GROUP BY l.id HAVING n > 1",
     )?;
-    let rows = stmt.query_map([], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
-    })?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
     for row in rows {
         let (loc_id, n) = row?;
         out.push(Finding {
@@ -222,8 +217,7 @@ fn scan_orphan_playlist_tracks(db: &Db, out: &mut Vec<Finding>) -> anyhow::Resul
             fixes: vec![Fix {
                 id: "drop-orphans".into(),
                 label: "Drop orphan playlist rows".into(),
-                description: "DELETE FROM PlaylistTracks where the track is gone."
-                    .into(),
+                description: "DELETE FROM PlaylistTracks where the track is gone.".into(),
             }],
         });
     }
@@ -253,8 +247,7 @@ fn scan_stale_history_playlists(db: &Db, out: &mut Vec<Finding>) -> anyhow::Resu
             fixes: vec![Fix {
                 id: "prune-empty-history".into(),
                 label: "Prune empty history".into(),
-                description: "DELETE Playlists rows with hidden=2 and ≤1 track."
-                    .into(),
+                description: "DELETE Playlists rows with hidden=2 and ≤1 track.".into(),
             }],
         });
     }
@@ -275,11 +268,7 @@ pub struct ApplyResult {
 /// Dispatch a user-approved fix. `finding_id` must match one returned
 /// by [`scan`]; `fix_id` must be one of the `fixes` listed on that
 /// finding. Every mutation runs behind [`Db::write_tx`].
-pub fn apply(
-    db: &mut Db,
-    finding_id: &str,
-    fix_id: &str,
-) -> anyhow::Result<ApplyResult> {
+pub fn apply(db: &mut Db, finding_id: &str, fix_id: &str) -> anyhow::Result<ApplyResult> {
     let (prefix, row_id_opt) = parse_finding_id(finding_id);
 
     let ((rows_affected, notes), backup) = db.write_tx(|tx| {
@@ -466,7 +455,10 @@ fn parse_finding_id(id: &str) -> (&str, Option<i64>) {
 /// extension is stripped. Returns `None` if the shape doesn't match.
 fn parse_artist_title(filename: &str) -> Option<(String, String)> {
     // Strip the extension.
-    let stem = filename.rsplit_once('.').map(|(s, _)| s).unwrap_or(filename);
+    let stem = filename
+        .rsplit_once('.')
+        .map(|(s, _)| s)
+        .unwrap_or(filename);
     // Also strip a leading track number like "01 - " or "01. ".
     let stem = {
         let bytes = stem.as_bytes();
@@ -499,7 +491,10 @@ mod tests {
         conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
         conn.execute_batch(CREATE_TABLES).unwrap();
         std::mem::forget(dir);
-        Db { conn, db_path: path }
+        Db {
+            conn,
+            db_path: path,
+        }
     }
 
     #[test]
@@ -512,10 +507,12 @@ mod tests {
     #[test]
     fn scan_surfaces_missing_file() {
         let db = db_with_fixture();
-        db.conn.execute(
-            "INSERT INTO track_locations(location, fs_deleted) VALUES ('/gone.m4a', 1)",
-            [],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO track_locations(location, fs_deleted) VALUES ('/gone.m4a', 1)",
+                [],
+            )
+            .unwrap();
         let findings = scan(&db).unwrap();
         assert!(
             findings.iter().any(|f| f.kind == FindingKind::MissingFile),
@@ -526,17 +523,23 @@ mod tests {
     #[test]
     fn scan_surfaces_empty_tag() {
         let db = db_with_fixture();
-        db.conn.execute(
-            "INSERT INTO track_locations(location) VALUES ('/x.m4a')",
-            [],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO track_locations(location) VALUES ('/x.m4a')",
+                [],
+            )
+            .unwrap();
         let loc_id: i64 = db.conn.last_insert_rowid();
-        db.conn.execute(
-            "INSERT INTO library(artist, title, location) VALUES ('', 'Title', ?)",
-            params![loc_id],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO library(artist, title, location) VALUES ('', 'Title', ?)",
+                params![loc_id],
+            )
+            .unwrap();
         let findings = scan(&db).unwrap();
-        assert!(findings.iter().any(|f| f.kind == FindingKind::EmptyArtistOrTitle));
+        assert!(findings
+            .iter()
+            .any(|f| f.kind == FindingKind::EmptyArtistOrTitle));
     }
 
     // ---------- parse_artist_title ----------
@@ -577,21 +580,31 @@ mod tests {
             [],
         ).unwrap();
         let loc_id = db.conn.last_insert_rowid();
-        db.conn.execute(
-            "INSERT INTO library(artist, title, location) VALUES ('', NULL, ?)",
-            params![loc_id],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO library(artist, title, location) VALUES ('', NULL, ?)",
+                params![loc_id],
+            )
+            .unwrap();
         let lib_id = db.conn.last_insert_rowid();
 
-        let r = apply(&mut db, &format!("empty-tag:{lib_id}"), "guess-from-filename").unwrap();
+        let r = apply(
+            &mut db,
+            &format!("empty-tag:{lib_id}"),
+            "guess-from-filename",
+        )
+        .unwrap();
         assert_eq!(r.rows_affected, 1);
         assert!(r.backup_path.exists());
 
-        let (artist, title): (String, String) = db.conn.query_row(
-            "SELECT artist, title FROM library WHERE id = ?",
-            params![lib_id],
-            |r| Ok((r.get(0)?, r.get(1)?))
-        ).unwrap();
+        let (artist, title): (String, String) = db
+            .conn
+            .query_row(
+                "SELECT artist, title FROM library WHERE id = ?",
+                params![lib_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
         assert_eq!(artist, "Dua Lipa");
         assert_eq!(title, "Levitating");
     }
@@ -605,19 +618,29 @@ mod tests {
         ).unwrap();
         let loc_id = db.conn.last_insert_rowid();
         // Artist is already set — we should ONLY fill the empty title.
-        db.conn.execute(
-            "INSERT INTO library(artist, title, location) VALUES ('Real Artist', '', ?)",
-            params![loc_id],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO library(artist, title, location) VALUES ('Real Artist', '', ?)",
+                params![loc_id],
+            )
+            .unwrap();
         let lib_id = db.conn.last_insert_rowid();
 
-        apply(&mut db, &format!("empty-tag:{lib_id}"), "guess-from-filename").unwrap();
+        apply(
+            &mut db,
+            &format!("empty-tag:{lib_id}"),
+            "guess-from-filename",
+        )
+        .unwrap();
 
-        let (artist, title): (String, String) = db.conn.query_row(
-            "SELECT artist, title FROM library WHERE id = ?",
-            params![lib_id],
-            |r| Ok((r.get(0)?, r.get(1)?))
-        ).unwrap();
+        let (artist, title): (String, String) = db
+            .conn
+            .query_row(
+                "SELECT artist, title FROM library WHERE id = ?",
+                params![lib_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
         assert_eq!(artist, "Real Artist");
         assert_eq!(title, "Whatever");
     }
@@ -625,81 +648,106 @@ mod tests {
     #[test]
     fn apply_missing_file_unlink_cascades_to_playlists() {
         let mut db = db_with_fixture();
-        db.conn.execute(
-            "INSERT INTO track_locations(location, fs_deleted) VALUES ('/gone.m4a', 1)",
-            [],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO track_locations(location, fs_deleted) VALUES ('/gone.m4a', 1)",
+                [],
+            )
+            .unwrap();
         let loc_id = db.conn.last_insert_rowid();
-        db.conn.execute(
-            "INSERT INTO library(artist, title, location) VALUES ('A', 'T', ?)",
-            params![loc_id],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO library(artist, title, location) VALUES ('A', 'T', ?)",
+                params![loc_id],
+            )
+            .unwrap();
         let lib_id = db.conn.last_insert_rowid();
-        db.conn.execute(
-            "INSERT INTO Playlists(name, position, hidden) VALUES ('p', 1, 0)",
-            [],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO Playlists(name, position, hidden) VALUES ('p', 1, 0)",
+                [],
+            )
+            .unwrap();
         let pl_id = db.conn.last_insert_rowid();
-        db.conn.execute(
-            "INSERT INTO PlaylistTracks(playlist_id, track_id, position) VALUES (?, ?, 1)",
-            params![pl_id, lib_id],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO PlaylistTracks(playlist_id, track_id, position) VALUES (?, ?, 1)",
+                params![pl_id, lib_id],
+            )
+            .unwrap();
 
         apply(&mut db, &format!("missing-file:{loc_id}"), "unlink").unwrap();
 
         // All three row sets should be gone.
-        let counts: (i64, i64, i64) = db.conn.query_row(
-            "SELECT (SELECT COUNT(*) FROM track_locations), \
+        let counts: (i64, i64, i64) = db
+            .conn
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM track_locations), \
                     (SELECT COUNT(*) FROM library), \
                     (SELECT COUNT(*) FROM PlaylistTracks)",
-            [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        ).unwrap();
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
         assert_eq!(counts, (0, 0, 0), "cascaded delete should wipe all three");
     }
 
     #[test]
     fn apply_bpm_queue_flags_needs_verification() {
         let mut db = db_with_fixture();
-        db.conn.execute(
-            "INSERT INTO track_locations(location, filename, needs_verification) \
+        db.conn
+            .execute(
+                "INSERT INTO track_locations(location, filename, needs_verification) \
              VALUES ('/a.m4a', 'a.m4a', 0)",
-            [],
-        ).unwrap();
+                [],
+            )
+            .unwrap();
         let loc_id = db.conn.last_insert_rowid();
-        db.conn.execute(
-            "INSERT INTO library(artist, title, bpm, key, location) VALUES ('A','T',0,'',?)",
-            params![loc_id],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO library(artist, title, bpm, key, location) VALUES ('A','T',0,'',?)",
+                params![loc_id],
+            )
+            .unwrap();
 
         let r = apply(&mut db, "missing-bpm-key", "queue-analysis").unwrap();
         assert_eq!(r.rows_affected, 1);
 
-        let nv: i64 = db.conn.query_row(
-            "SELECT needs_verification FROM track_locations WHERE id = ?",
-            params![loc_id], |r| r.get(0)
-        ).unwrap();
+        let nv: i64 = db
+            .conn
+            .query_row(
+                "SELECT needs_verification FROM track_locations WHERE id = ?",
+                params![loc_id],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(nv, 1);
     }
 
     #[test]
     fn apply_orphan_pl_tracks() {
         let mut db = db_with_fixture();
-        db.conn.execute(
-            "INSERT INTO Playlists(name, position, hidden) VALUES ('p', 1, 0)",
-            [],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO Playlists(name, position, hidden) VALUES ('p', 1, 0)",
+                [],
+            )
+            .unwrap();
         let pl_id = db.conn.last_insert_rowid();
         // Orphan: track_id 999 doesn't exist in library.
-        db.conn.execute(
-            "INSERT INTO PlaylistTracks(playlist_id, track_id, position) VALUES (?, 999, 1)",
-            params![pl_id],
-        ).unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO PlaylistTracks(playlist_id, track_id, position) VALUES (?, 999, 1)",
+                params![pl_id],
+            )
+            .unwrap();
 
         let r = apply(&mut db, "orphan-pl-tracks", "drop-orphans").unwrap();
         assert_eq!(r.rows_affected, 1);
-        let count: i64 = db.conn.query_row(
-            "SELECT COUNT(*) FROM PlaylistTracks", [], |r| r.get(0)
-        ).unwrap();
+        let count: i64 = db
+            .conn
+            .query_row("SELECT COUNT(*) FROM PlaylistTracks", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(count, 0);
     }
 }

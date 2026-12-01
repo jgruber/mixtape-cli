@@ -172,19 +172,16 @@ pub const PORT_NAME: &str = "Mixtape";
 /// Windows we connect to an existing port named [`PORT_NAME`] (user
 /// must have set up a loopback like loopMIDI first).
 pub fn send_rescan_cc() -> anyhow::Result<()> {
-    use midir::MidiOutput;
     #[cfg(not(target_os = "windows"))]
     use midir::os::unix::VirtualOutput;
+    use midir::MidiOutput;
 
-    let out = MidiOutput::new("mixtape")
-        .map_err(|e| anyhow::anyhow!("MIDI init failed: {e}"))?;
+    let out = MidiOutput::new("mixtape").map_err(|e| anyhow::anyhow!("MIDI init failed: {e}"))?;
 
     #[cfg(not(target_os = "windows"))]
     let mut conn = out
         .create_virtual(PORT_NAME)
-        .map_err(|e| anyhow::anyhow!(
-            "could not create virtual MIDI port '{PORT_NAME}': {e}"
-        ))?;
+        .map_err(|e| anyhow::anyhow!("could not create virtual MIDI port '{PORT_NAME}': {e}"))?;
 
     #[cfg(target_os = "windows")]
     let mut conn = {
@@ -194,10 +191,12 @@ pub fn send_rescan_cc() -> anyhow::Result<()> {
                 .map(|n| n.eq_ignore_ascii_case(PORT_NAME) || n.contains(PORT_NAME))
                 .unwrap_or(false)
         });
-        let port = found.ok_or_else(|| anyhow::anyhow!(
-            "no MIDI port named '{PORT_NAME}' — install loopMIDI (or similar), \
+        let port = found.ok_or_else(|| {
+            anyhow::anyhow!(
+                "no MIDI port named '{PORT_NAME}' — install loopMIDI (or similar), \
              create a port with that name, and try again"
-        ))?;
+            )
+        })?;
         out.connect(port, "mixtape-rescan")
             .map_err(|e| anyhow::anyhow!("could not open MIDI port: {e}"))?
     };
@@ -224,8 +223,7 @@ pub fn install_controller_files(
     for name in ["Mixtape.midi.xml", "Mixtape.scripts.js"] {
         let src = source_dir.join(name);
         let dst = paths.controllers_dir.join(name);
-        std::fs::copy(&src, &dst)
-            .map_err(|e| anyhow::anyhow!("copying {}: {e}", src.display()))?;
+        std::fs::copy(&src, &dst).map_err(|e| anyhow::anyhow!("copying {}: {e}", src.display()))?;
         installed.push(dst);
     }
     Ok(installed)
@@ -244,9 +242,7 @@ fn spawn_mixxx(bin: &Path) -> anyhow::Result<()> {
         use std::os::windows::process::CommandExt;
         // DETACHED_PROCESS so no console gets attached.
         const DETACHED_PROCESS: u32 = 0x00000008;
-        Command::new(bin)
-            .creation_flags(DETACHED_PROCESS)
-            .spawn()?;
+        Command::new(bin).creation_flags(DETACHED_PROCESS).spawn()?;
     }
     Ok(())
 }

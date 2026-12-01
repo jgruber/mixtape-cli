@@ -18,8 +18,7 @@ use tokio::process::Command;
 
 use super::target::{Arch, Os, Target};
 
-const RELEASE_BASE: &str =
-    "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+const RELEASE_BASE: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
 
 /// How often we trigger `yt-dlp -U` on launch. yt-dlp releases weekly,
 /// so once-a-day is a reasonable upper bound on staleness without
@@ -34,10 +33,7 @@ pub fn local_path(vendor_dir: &Path) -> Option<PathBuf> {
     Some(vendor_dir.join(format!("yt-dlp{}", t.exe_suffix())))
 }
 
-pub async fn ensure(
-    http: &reqwest::Client,
-    vendor_dir: &Path,
-) -> anyhow::Result<PathBuf> {
+pub async fn ensure(http: &reqwest::Client, vendor_dir: &Path) -> anyhow::Result<PathBuf> {
     let target = super::target::current()
         .ok_or_else(|| anyhow::anyhow!("no yt-dlp build available for this platform"))?;
     let path = local_path(vendor_dir)
@@ -107,7 +103,11 @@ pub async fn update(yt_dlp: &Path) -> anyhow::Result<String> {
     if let Some(parent) = yt_dlp.parent() {
         let _ = stamp_last_update(parent);
     }
-    Ok(if stdout.trim().is_empty() { stderr } else { stdout })
+    Ok(if stdout.trim().is_empty() {
+        stderr
+    } else {
+        stdout
+    })
 }
 
 /// Have we checked for updates in the last [`UPDATE_COOLDOWN`]?

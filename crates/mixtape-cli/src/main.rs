@@ -9,13 +9,15 @@ use clap::{Parser, Subcommand};
 
 use mixtape_core::config::{self, Config};
 use mixtape_core::pipeline::{self, PipelineOptions};
-use mixtape_core::spotify::{
-    AnonymousAuth, ClientCredentialsAuth, HybridAuth, SpotifyClient,
-};
+use mixtape_core::spotify::{AnonymousAuth, ClientCredentialsAuth, HybridAuth, SpotifyClient};
 use mixtape_core::Progress;
 
 #[derive(Parser)]
-#[command(name = "mixtape", version, about = "Spotify playlist → audio files + m3u")]
+#[command(
+    name = "mixtape",
+    version,
+    about = "Spotify playlist → audio files + m3u"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -127,8 +129,7 @@ enum MixxxCmd {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
 
@@ -143,7 +144,10 @@ async fn main() -> anyhow::Result<()> {
             }
             Ok(())
         }
-        Cmd::Login { client_id, client_secret } => cmd_login(client_id, client_secret),
+        Cmd::Login {
+            client_id,
+            client_secret,
+        } => cmd_login(client_id, client_secret),
         Cmd::Peek { url } => cmd_peek(url).await,
         Cmd::RefreshSecrets { out } => cmd_refresh_secrets(out).await,
         Cmd::Doctor { update } => cmd_doctor(update).await,
@@ -155,11 +159,12 @@ async fn main() -> anyhow::Result<()> {
 fn cmd_mixxx(sub: MixxxCmd) -> anyhow::Result<()> {
     use mixtape_mixxx::{paths::MixxxPaths, Db};
 
-    let paths = MixxxPaths::discover()
-        .ok_or_else(|| anyhow::anyhow!(
+    let paths = MixxxPaths::discover().ok_or_else(|| {
+        anyhow::anyhow!(
             "no Mixxx install discovered — set the settings dir with \
              the UI or create a mixtape-cli config entry"
-        ))?;
+        )
+    })?;
 
     match sub {
         MixxxCmd::Where => {
@@ -173,8 +178,10 @@ fn cmd_mixxx(sub: MixxxCmd) -> anyhow::Result<()> {
             let backup = db.snapshot()?;
             println!("wrote {}", backup.display());
             if db.is_mixxx_running() {
-                println!("(Mixxx looked like it was running — snapshot is \
-                          still coherent; SQLite online backup handles that)");
+                println!(
+                    "(Mixxx looked like it was running — snapshot is \
+                          still coherent; SQLite online backup handles that)"
+                );
             }
         }
         MixxxCmd::Push { name, dir } => {
@@ -205,7 +212,10 @@ fn cmd_mixxx(sub: MixxxCmd) -> anyhow::Result<()> {
             }
             println!("backup: {}", result.backup_path.display());
         }
-        MixxxCmd::Rescan { relaunch, mixxx_bin } => {
+        MixxxCmd::Rescan {
+            relaunch,
+            mixxx_bin,
+        } => {
             use mixtape_mixxx::rescan::{trigger, Strategy};
             let strategy = if relaunch {
                 Strategy::RelaunchOnStartup
@@ -215,9 +225,7 @@ fn cmd_mixxx(sub: MixxxCmd) -> anyhow::Result<()> {
             let result = trigger(&paths, strategy, mixxx_bin.as_deref())?;
             match result.strategy {
                 Strategy::Midi => {
-                    println!(
-                        "sent MIDI rescan CC — Mixxx should start scanning now"
-                    );
+                    println!("sent MIDI rescan CC — Mixxx should start scanning now");
                     println!(
                         "(if nothing happened, enable the Mixtape controller in \
                          Mixxx → Preferences → Controllers, then retry)"
@@ -337,9 +345,7 @@ async fn cmd_update_ytdlp() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("no data directory on this platform"))?;
     let yt_dlp = vendor::ytdlp::local_path(&dir)
         .filter(|p| p.exists())
-        .ok_or_else(|| anyhow::anyhow!(
-            "no bundled yt-dlp — run `mixtape doctor` first"
-        ))?;
+        .ok_or_else(|| anyhow::anyhow!("no bundled yt-dlp — run `mixtape doctor` first"))?;
     let out = vendor::ytdlp::update(&yt_dlp).await?;
     print!("{out}");
     Ok(())
@@ -365,13 +371,12 @@ async fn cmd_peek(url: String) -> anyhow::Result<()> {
         .user_agent(mixtape_core::spotify::client::USER_AGENT)
         .build()?;
     let spotify = build_api_client(&cfg, &http);
-    let (pl, via) = mixtape_core::spotify::resolve_playlist(
-        &http,
-        spotify.as_ref(),
-        &url,
-    )
-    .await?;
-    println!("playlist: {} ({} tracks) [via {via}]", pl.name, pl.tracks.len());
+    let (pl, via) = mixtape_core::spotify::resolve_playlist(&http, spotify.as_ref(), &url).await?;
+    println!(
+        "playlist: {} ({} tracks) [via {via}]",
+        pl.name,
+        pl.tracks.len()
+    );
     if let Some(owner) = &pl.owner {
         println!("owner:    {owner}");
     }
@@ -396,8 +401,8 @@ async fn cmd_peek(url: String) -> anyhow::Result<()> {
 /// this doesn't block the pipeline; worst case the user gets the new
 /// yt-dlp next time.
 async fn build_ytdl_options(cfg: &Config) -> mixtape_core::ytdl::YtdlOptions {
-    use mixtape_core::ytdl::YtdlOptions;
     use mixtape_core::vendor;
+    use mixtape_core::ytdl::YtdlOptions;
 
     let vdir = vendor::vendor_dir();
 
@@ -405,14 +410,18 @@ async fn build_ytdl_options(cfg: &Config) -> mixtape_core::ytdl::YtdlOptions {
         .paths
         .yt_dlp
         .clone()
-        .or_else(|| vdir.as_deref().and_then(vendor::ytdlp::local_path).filter(|p| p.exists()))
+        .or_else(|| {
+            vdir.as_deref()
+                .and_then(vendor::ytdlp::local_path)
+                .filter(|p| p.exists())
+        })
         .unwrap_or_else(|| "yt-dlp".into());
 
-    let ffmpeg = cfg
-        .paths
-        .ffmpeg
-        .clone()
-        .or_else(|| vdir.as_deref().and_then(vendor::ffmpeg::local_path).filter(|p| p.exists()));
+    let ffmpeg = cfg.paths.ffmpeg.clone().or_else(|| {
+        vdir.as_deref()
+            .and_then(vendor::ffmpeg::local_path)
+            .filter(|p| p.exists())
+    });
 
     let deno = vdir
         .as_deref()
@@ -475,11 +484,7 @@ fn cmd_login(id: String, secret: String) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn cmd_add(
-    url: String,
-    name: Option<String>,
-    dest: Option<PathBuf>,
-) -> anyhow::Result<()> {
+async fn cmd_add(url: String, name: Option<String>, dest: Option<PathBuf>) -> anyhow::Result<()> {
     let cfg: Config = config::load()?;
 
     let http = reqwest::Client::builder()
@@ -505,7 +510,11 @@ async fn cmd_add(
         Progress::PlaylistResolved { track_count } => {
             println!("… {track_count} tracks to fetch");
         }
-        Progress::DownloadingTrack { position, title, pct } => {
+        Progress::DownloadingTrack {
+            position,
+            title,
+            pct,
+        } => {
             if pct > 0.0 {
                 print!("\r  {:>3}. {} ({:>5.1}%)   ", position, title, pct);
                 use std::io::Write;
@@ -519,7 +528,11 @@ async fn cmd_add(
         Progress::TrackDone { position, title } => {
             println!("\r  {:>3}. {}  ✓                       ", position, title);
         }
-        Progress::TrackFailed { position, title, reason } => {
+        Progress::TrackFailed {
+            position,
+            title,
+            reason,
+        } => {
             println!("\r  {:>3}. {}  ✗ {}", position, title, reason);
         }
         Progress::WritingPlaylist { path } => println!("… wrote {path}"),

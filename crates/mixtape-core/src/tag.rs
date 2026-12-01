@@ -6,8 +6,8 @@
 //! and the `comment` field gets a `mixtape:<spotify-track-id>` marker so
 //! the cleanup assistant can recognize files we created.
 
-use std::path::Path;
 use crate::SpotifyTrack;
+use std::path::Path;
 
 pub fn write(_path: &Path, _track: &SpotifyTrack) -> anyhow::Result<()> {
     anyhow::bail!("not implemented — v0 scaffold")
