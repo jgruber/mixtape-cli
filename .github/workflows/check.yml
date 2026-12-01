@@ -1,0 +1,52 @@
+name: check
+
+# Per-PR CI: format, clippy, tests. Does not bundle installers — that's
+# in release.yml, which is the slow path.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  rust:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build deps
+        # Needed because mixtape-app is in the default workspace build.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libglib2.0-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: cargo fmt
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        # Only the headless crates get -D warnings; the Tauri shell has
+        # quite a few third-party warnings we can't fix.
+        run: |
+          cargo clippy -p mixtape-core -p mixtape-mixxx -p mixtape-cli -- -D warnings
+          cargo clippy -p mixtape-app
+
+      - name: cargo test
+        run: cargo test -p mixtape-core -p mixtape-mixxx -p mixtape-cli
