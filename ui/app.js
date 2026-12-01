@@ -198,7 +198,9 @@ async function startMixtape(ev) {
   if (pipelineDoneUnlisten) { pipelineDoneUnlisten(); pipelineDoneUnlisten = null; }
 
   const perTrack = new Map(); // position → <li>
-  pipelineUnlisten = await listen("pipeline/progress", (ev) => {
+
+  try {
+    pipelineUnlisten = await listen("pipeline/progress", (ev) => {
     const p = ev.payload;
     console.log("[pipeline/progress]", p);
     const label = (PROGRESS_LABELS[p.kind] ?? ((p) => JSON.stringify(p)))(p);
@@ -246,7 +248,7 @@ async function startMixtape(ev) {
       $("#progress-list").appendChild(li);
     }
   });
-  pipelineDoneUnlisten = await listen("pipeline/done", (ev) => {
+    pipelineDoneUnlisten = await listen("pipeline/done", (ev) => {
     const r = ev.payload;
     $("#progress-title").textContent = "Done";
     const card = $("#result-card");
@@ -268,7 +270,13 @@ async function startMixtape(ev) {
       }
     });
     btn.disabled = false;
-  });
+    });
+  } catch (e) {
+    $("#progress-title").textContent = `Event listener failed: ${e}`;
+    $("#progress-title").classList.add("fail");
+    btn.disabled = false;
+    return;
+  }
 
   try {
     await invoke("start_mixtape", { url, name: name || null });
