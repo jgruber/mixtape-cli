@@ -1,19 +1,47 @@
 // Mixtape UI — plain vanilla JS. No framework, no bundler.
 //
-// All "backend" calls go through window.__TAURI__.core.invoke(name, args).
-// When the Tauri runtime isn't present (opening ui/index.html in a browser
-// for quick layout work), we fall back to tiny stubs so the UI still loads.
+// All "backend" calls go through window.__TAURI__.core.invoke(...) and
+// progress is streamed via window.__TAURI__.event.listen(...). The global
+// is injected because tauri.conf.json sets `app.withGlobalTauri: true`.
+//
+// If the globals are missing (e.g. you opened ui/index.html directly in
+// a browser, or `withGlobalTauri` got toggled off), we DO NOT silently
+// stub — we throw loudly at startup and render a visible banner.
+// Silent stubs made the symptom indistinguishable from a backend hang.
 
 const T = window.__TAURI__;
-const invoke = T?.core?.invoke ?? (async (cmd) => {
-  console.warn("tauri not available, stub call:", cmd);
-  if (cmd === "mixxx_status") return { detected: false, mixxx_running: false };
-  if (cmd === "vendor_status") return { ready: true, yt_dlp: true, ffmpeg: true, deno: true, vendor_dir: "(stub)" };
-  if (cmd === "settings_get") return {};
-  if (cmd === "doctor_scan") return [];
-  return null;
-});
-const listen = T?.event?.listen ?? (async () => () => {});
+const TAURI_READY = !!(T?.core?.invoke && T?.event?.listen);
+
+function showFatalBanner(message) {
+  const el = document.createElement("div");
+  el.id = "fatal-banner";
+  el.textContent = message;
+  el.style.cssText = `
+    position: fixed; inset: 0 0 auto 0; z-index: 9999;
+    background: #e86a6a; color: #1a0404; font-weight: 600;
+    padding: 0.9rem 1.2rem; text-align: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,.4);
+  `;
+  document.body?.appendChild(el);
+  console.error(message);
+}
+
+const invoke = TAURI_READY
+  ? T.core.invoke
+  : async (cmd) => { throw new Error(`Tauri runtime not injected — cannot call ${cmd}()`); };
+const listen = TAURI_READY
+  ? T.event.listen
+  : async () => () => {};
+
+if (!TAURI_READY) {
+  // Defer until body exists so the banner can mount.
+  document.addEventListener("DOMContentLoaded", () => {
+    showFatalBanner(
+      "Tauri runtime not available. If you launched Mixtape and see this, " +
+      "it's a packaging bug — please report with your OS and build version."
+    );
+  });
+}
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
@@ -160,6 +188,7 @@ async function startMixtape(ev) {
   btn.disabled = true;
   $("#progress").classList.remove("hidden");
   $("#progress-title").textContent = "Starting…";
+  $("#progress-title").classList.remove("fail");
   $("#progress-list").innerHTML = "";
   $("#result-card").classList.add("hidden");
 
@@ -187,10 +216,22 @@ async function startMixtape(ev) {
                      p.kind === "track_done"   ? "ok"   : "";
       return;
     }
-    if (p.kind === "writing_playlist" || p.kind === "all_done" || p.kind === "pipeline_failed") {
+    if (p.kind === "pipeline_failed") {
+      // Make failures unmissable: title goes red and spells out the cause,
+      // plus a list row for the detail.
+      $("#progress-title").textContent = label;
+      $("#progress-title").classList.add("fail");
+      const li = document.createElement("li");
+      li.textContent = p.reason || "(no reason given)";
+      li.className = "fail";
+      $("#progress-list").appendChild(li);
+      btn.disabled = false;
+      return;
+    }
+    if (p.kind === "writing_playlist" || p.kind === "all_done") {
       const li = document.createElement("li");
       li.textContent = label;
-      li.className = p.kind === "pipeline_failed" ? "fail" : "ok";
+      li.className = "ok";
       $("#progress-list").appendChild(li);
     }
   });
@@ -221,10 +262,8 @@ async function startMixtape(ev) {
   try {
     await invoke("start_mixtape", { url, name: name || null });
   } catch (e) {
-    const li = document.createElement("li");
-    li.textContent = `Failed to start: ${e}`;
-    li.className = "fail";
-    $("#progress-list").appendChild(li);
+    $("#progress-title").textContent = `Failed to start: ${e}`;
+    $("#progress-title").classList.add("fail");
     btn.disabled = false;
   }
 }

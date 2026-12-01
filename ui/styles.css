@@ -254,3 +254,5 @@ h1 { font-size: 1.6rem; margin: 0 0 0.3rem; }
 .setting-footer { display: flex; align-items: center; gap: 1rem; margin-top: 0.4rem; }
 .setting input[type="text"],
 .setting input[type="password"] { width: 100%; max-width: 420px; }
+
+#progress-title.fail { color: var(--err); }
