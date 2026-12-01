@@ -174,6 +174,16 @@ const PROGRESS_LABELS = {
 };
 function pad2(n) { return String(n).padStart(2, " "); }
 
+// Keep #progress-list pinned to its bottom when the user hasn't scrolled
+// up to read an older entry. Call AFTER mutating the list.
+function autoscrollProgress() {
+  const el = $("#progress-list");
+  if (!el) return;
+  // "At bottom" with a small slack so natural rounding doesn't un-pin.
+  const atBottom = el.scrollHeight - el.clientHeight - el.scrollTop < 40;
+  if (atBottom) el.scrollTop = el.scrollHeight;
+}
+
 let pipelineUnlisten = null;
 let pipelineDoneUnlisten = null;
 
@@ -211,6 +221,7 @@ async function startMixtape(ev) {
       li.textContent = label;
       li.className = "ok";
       $("#progress-list").appendChild(li);
+      autoscrollProgress();
       return;
     }
     if (p.kind === "resolving_playlist" || p.kind === "playlist_resolved") {
@@ -219,6 +230,7 @@ async function startMixtape(ev) {
     }
     if (p.kind === "downloading_track" || p.kind === "track_done" || p.kind === "track_failed") {
       let li = perTrack.get(p.position);
+      const newRow = !li;
       if (!li) {
         li = document.createElement("li");
         perTrack.set(p.position, li);
@@ -227,6 +239,7 @@ async function startMixtape(ev) {
       li.textContent = label;
       li.className = p.kind === "track_failed" ? "fail" :
                      p.kind === "track_done"   ? "ok"   : "";
+      if (newRow) autoscrollProgress();
       return;
     }
     if (p.kind === "pipeline_failed") {
@@ -238,6 +251,7 @@ async function startMixtape(ev) {
       li.textContent = p.reason || "(no reason given)";
       li.className = "fail";
       $("#progress-list").appendChild(li);
+      autoscrollProgress();
       btn.disabled = false;
       return;
     }
@@ -246,6 +260,7 @@ async function startMixtape(ev) {
       li.textContent = label;
       li.className = "ok";
       $("#progress-list").appendChild(li);
+      autoscrollProgress();
     }
   });
     pipelineDoneUnlisten = await listen("pipeline/done", (ev) => {

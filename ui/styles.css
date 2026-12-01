@@ -22,13 +22,20 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
+html, body {
+  margin: 0;
+  height: 100vh;
+  overflow: hidden;         /* The window itself never scrolls. */
+}
 body {
   background: var(--bg);
   color: var(--fg);
   display: grid;
   grid-template-rows: auto 1fr;
-  min-height: 100vh;
+}
+main {
+  overflow: hidden;         /* Child view handles its own scroll. */
+  min-height: 0;            /* Required for flex/grid children to shrink. */
 }
 
 header {
@@ -126,23 +133,6 @@ input:focus { border-color: var(--accent); }
 .go:hover { background: var(--accent-strong); }
 .go:disabled { opacity: 0.5; cursor: progress; }
 
-.progress {
-  margin-top: 1.5rem;
-  background: var(--bg-elev);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1rem 1.25rem;
-}
-.progress.hidden { display: none; }
-#progress-list { list-style: none; padding: 0; margin: 0.5rem 0 0; }
-#progress-list li {
-  padding: 0.35rem 0;
-  border-bottom: 1px dashed var(--line);
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-}
-#progress-list li:last-child { border-bottom: 0; }
 .setting {
   background: var(--bg-elev);
   border: 1px solid var(--line);
@@ -185,9 +175,54 @@ button:not(.go):not(.tab):hover { border-color: var(--accent); }
 .pill-err   { background: color-mix(in srgb, var(--err) 22%, transparent); color: var(--err); }
 
 /* --- View container --- */
-.view { padding: 1.5rem 2rem; max-width: 980px; }
+.view {
+  padding: 1.5rem 2rem;
+  max-width: 980px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 .view.hidden { display: none; }
-h1 { font-size: 1.6rem; margin: 0 0 0.3rem; }
+h1 { font-size: 1.6rem; margin: 0 0 0.3rem; flex: 0 0 auto; }
+.view > p.lede,
+.view > form,
+.view > button.go,
+.view > .setting { flex: 0 0 auto; }
+
+/* Doctor view's findings list and Make view's progress panel are the
+   ones that can grow and must scroll internally. */
+#findings { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+.progress {
+  margin-top: 1.5rem;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 1rem 1.25rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.progress.hidden { display: none; }
+#progress-title { flex: 0 0 auto; margin: 0 0 0.4rem; }
+#progress-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;        /* THIS is the one that scrolls. */
+}
+#progress-list li {
+  padding: 0.35rem 0;
+  border-bottom: 1px dashed var(--line);
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+#progress-list li:last-child { border-bottom: 0; }
 
 /* --- Findings --- */
 .finding {
