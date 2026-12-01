@@ -276,10 +276,22 @@ async function startMixtape(ev) {
     `;
     $("#push-mixxx-now").addEventListener("click", async () => {
       try {
+        // If this is the first push of a freshly-downloaded set, Mixxx
+        // hasn't scanned the new files yet — rescan FIRST so the push
+        // can resolve library ids in one shot.
+        try { await invoke("mixxx_rescan", { strategy: "midi" }); }
+        catch (e) { console.warn("rescan failed; pushing anyway", e); }
+        // Small delay so Mixxx has a moment to start the scan before
+        // we hit the DB. Not strictly required (the push is tolerant),
+        // but it makes the "missing from Mixxx library" count smaller.
+        await new Promise(res => setTimeout(res, 1200));
+
         const res = await invoke("mixxx_push", { name: r.playlist_name, dir: r.playlist_dir });
-        alert(res.tracks_missing.length
-          ? `${res.tracks_written} written, ${res.tracks_missing.length} missing — rescan Mixxx and retry`
-          : `Pushed ${res.tracks_written} tracks to Mixxx`);
+        if (res.tracks_missing.length) {
+          alert(`${res.tracks_written} written, ${res.tracks_missing.length} missing — the Mixxx scan may still be running; try pushing again in a moment.`);
+        } else {
+          alert(`Pushed ${res.tracks_written} tracks to Mixxx`);
+        }
       } catch (e) {
         alert(String(e));
       }
@@ -413,6 +425,22 @@ async function saveSettings() {
   }
 }
 
+async function installMixxxController() {
+  const btn = $("#install-controller");
+  const out = $("#install-controller-result");
+  btn.disabled = true;
+  out.textContent = "Installing…";
+  try {
+    const paths = await invoke("mixxx_install_controller");
+    out.innerHTML = `<span class="ok">✓ Installed. Now in Mixxx → Preferences → Controllers → Mixtape → enable.</span>`;
+    console.log("controller files installed:", paths);
+  } catch (e) {
+    out.innerHTML = `<span class="fail">✗ ${escapeHtml(String(e))}</span>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function pickDestDir() {
   if (!T?.dialog) return alert("Not available in browser preview");
   const dir = await T.dialog.open({ directory: true, multiple: false });
@@ -435,6 +463,7 @@ $("#make-form").addEventListener("submit", startMixtape);
 $("#doctor-scan").addEventListener("click", scanDoctor);
 $("#pick-dest")?.addEventListener("click", pickDestDir);
 $("#settings-save")?.addEventListener("click", saveSettings);
+$("#install-controller")?.addEventListener("click", installMixxxController);
 
 refreshMixxxStatus();
 loadSettings();

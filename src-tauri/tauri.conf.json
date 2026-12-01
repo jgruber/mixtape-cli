@@ -35,6 +35,10 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../mixxx-controller/Mixtape.midi.xml": "mixxx-controller/Mixtape.midi.xml",
+      "../mixxx-controller/Mixtape.scripts.js": "mixxx-controller/Mixtape.scripts.js"
+    },
     "shortDescription": "Spotify playlists into your Mixxx library",
     "longDescription": "Mixtape turns a Spotify playlist URL into a Mixxx set: audio downloaded, tagged, rescanned, and sequenced into a Mixxx playlist. Also includes a metadata cleanup assistant.",
     "category": "Music",

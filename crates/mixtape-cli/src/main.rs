@@ -89,17 +89,26 @@ enum MixxxCmd {
         /// Directory containing the audio files to add.
         dir: PathBuf,
     },
-    /// Trigger a library rescan. v0.1: only --relaunch strategy works;
-    /// MIDI strategy lands in v0.2.
+    /// Trigger a library rescan. Default: MIDI (Mixxx keeps running).
+    /// Pass --relaunch to instead patch `mixxx.cfg` and relaunch Mixxx
+    /// (Mixxx must be closed first).
     Rescan {
-        /// Set [Library]RescanOnStartup=1 and relaunch Mixxx. Requires
-        /// Mixxx to be closed.
+        /// Set [Library]RescanOnStartup=1 and relaunch Mixxx.
         #[arg(long)]
         relaunch: bool,
-        /// Path to the Mixxx executable to launch. Defaults to `mixxx`
-        /// on PATH.
+        /// With --relaunch: path to the Mixxx executable. Defaults to
+        /// `mixxx` on PATH.
         #[arg(long)]
         mixxx_bin: Option<PathBuf>,
+    },
+    /// Install the Mixtape MIDI controller preset into Mixxx's
+    /// controllers dir so the MIDI rescan path works. You still need
+    /// to enable it once in Mixxx → Preferences → Controllers.
+    InstallController {
+        /// Source dir containing Mixtape.midi.xml + Mixtape.scripts.js.
+        /// Defaults to the repo's mixxx-controller/ dir.
+        #[arg(long)]
+        from: Option<PathBuf>,
     },
     /// Read-only scan of the Mixxx library for cleanup opportunities.
     Scan,
@@ -201,20 +210,45 @@ fn cmd_mixxx(sub: MixxxCmd) -> anyhow::Result<()> {
             let strategy = if relaunch {
                 Strategy::RelaunchOnStartup
             } else {
-                anyhow::bail!(
-                    "MIDI rescan not implemented in v0.1 — pass --relaunch \
-                     to use the mixxx.cfg path (close Mixxx first)"
-                );
+                Strategy::Midi
             };
             let result = trigger(&paths, strategy, mixxx_bin.as_deref())?;
-            if let Some(cfg) = result.config_path {
-                println!("patched {}", cfg.display());
+            match result.strategy {
+                Strategy::Midi => {
+                    println!(
+                        "sent MIDI rescan CC — Mixxx should start scanning now"
+                    );
+                    println!(
+                        "(if nothing happened, enable the Mixtape controller in \
+                         Mixxx → Preferences → Controllers, then retry)"
+                    );
+                }
+                Strategy::RelaunchOnStartup => {
+                    if let Some(cfg) = result.config_path {
+                        println!("patched {}", cfg.display());
+                    }
+                    if result.launched {
+                        println!("launched Mixxx");
+                    } else {
+                        println!("staged the flag — start Mixxx yourself to trigger rescan");
+                    }
+                }
             }
-            if result.launched {
-                println!("launched Mixxx");
-            } else {
-                println!("staged the flag — start Mixxx yourself to trigger rescan");
+        }
+        MixxxCmd::InstallController { from } => {
+            let src = from.unwrap_or_else(|| {
+                // Assume we're running from the repo; otherwise user
+                // should pass --from. CLI is a dev tool.
+                PathBuf::from("mixxx-controller")
+            });
+            let installed = mixtape_mixxx::rescan::install_controller_files(&paths, &src)?;
+            println!("installed:");
+            for p in &installed {
+                println!("  {}", p.display());
             }
+            println!();
+            println!("Now open Mixxx → Preferences → Controllers → \"Mixtape\"");
+            println!("→ Enable → Load Preset: \"Mixtape\" → Apply.");
         }
         MixxxCmd::Scan => {
             let db = Db::open_readonly(&paths.db_path)?;

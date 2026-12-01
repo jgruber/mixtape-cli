@@ -390,20 +390,59 @@ async fn mixxx_push(
 }
 
 #[tauri::command]
-async fn mixxx_rescan(mixxx_bin: Option<String>) -> Result<serde_json::Value, String> {
+async fn mixxx_rescan(
+    strategy: Option<String>,
+    mixxx_bin: Option<String>,
+) -> Result<serde_json::Value, String> {
     let paths = mixtape_mixxx::MixxxPaths::discover()
         .ok_or_else(|| "no Mixxx install found".to_string())?;
+    let strategy = match strategy.as_deref().unwrap_or("midi") {
+        "midi" => mixtape_mixxx::rescan::Strategy::Midi,
+        "relaunch" => mixtape_mixxx::rescan::Strategy::RelaunchOnStartup,
+        other => return Err(format!("unknown rescan strategy: {other}")),
+    };
     let bin = mixxx_bin.map(PathBuf::from);
-    let r = mixtape_mixxx::rescan::trigger(
-        &paths,
-        mixtape_mixxx::rescan::Strategy::RelaunchOnStartup,
-        bin.as_deref(),
-    )
-    .map_err(|e| e.to_string())?;
+    let r = mixtape_mixxx::rescan::trigger(&paths, strategy, bin.as_deref())
+        .map_err(|e| e.to_string())?;
     Ok(serde_json::json!({
+        "strategy": match r.strategy {
+            mixtape_mixxx::rescan::Strategy::Midi => "midi",
+            mixtape_mixxx::rescan::Strategy::RelaunchOnStartup => "relaunch",
+        },
         "config_path": r.config_path.map(|p| p.display().to_string()),
         "launched": r.launched,
     }))
+}
+
+/// Install the Mixtape MIDI controller preset into Mixxx's controllers
+/// directory. The source dir contains Mixtape.midi.xml +
+/// Mixtape.scripts.js; the app bundles these alongside the binary so
+/// the installer is self-contained at runtime.
+#[tauri::command]
+async fn mixxx_install_controller(
+    app: AppHandle,
+) -> Result<Vec<String>, String> {
+    use tauri::Manager;
+    let paths = mixtape_mixxx::MixxxPaths::discover()
+        .ok_or_else(|| "no Mixxx install found".to_string())?;
+    // Resolve the bundled controller dir relative to the installed app
+    // binary. In dev builds, fall back to the repo layout.
+    let resource_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
+    let candidates = [
+        resource_dir.join("mixxx-controller"),
+        // dev run from cargo
+        PathBuf::from("mixxx-controller"),
+        PathBuf::from("../mixxx-controller"),
+    ];
+    let src = candidates.iter().find(|p| p.exists()).ok_or_else(|| {
+        format!(
+            "could not find bundled mixxx-controller/ (looked in {:?})",
+            candidates
+        )
+    })?;
+    let installed = mixtape_mixxx::rescan::install_controller_files(&paths, src)
+        .map_err(|e| e.to_string())?;
+    Ok(installed.into_iter().map(|p| p.display().to_string()).collect())
 }
 
 #[tauri::command]
@@ -449,6 +488,7 @@ fn main() {
             start_mixtape,
             mixxx_push,
             mixxx_rescan,
+            mixxx_install_controller,
             doctor_scan,
             doctor_apply,
             ping,
