@@ -15,6 +15,11 @@ if [[ -z "${DISPLAY-}" && -z "${WAYLAND_DISPLAY-}" ]]; then
   exit 1
 fi
 
+# One-time per-run: refresh the desktop integration so GNOME shows the
+# Mixtape icon instead of the generic "running process" fallback. Cheap
+# and idempotent — matters whenever the icons change in icons/.
+./scripts/install-dev-desktop.sh >/dev/null || true
+
 # Fast path if cargo-tauri is installed.
 if cargo tauri --version >/dev/null 2>&1; then
   exec cargo tauri dev
