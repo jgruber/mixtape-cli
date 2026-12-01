@@ -2542,7 +2542,7 @@ dependencies = [
 
 [[package]]
 name = "mixtape-app"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "mixtape-core",
@@ -2561,7 +2561,7 @@ dependencies = [
 
 [[package]]
 name = "mixtape-cli"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -2576,7 +2576,7 @@ dependencies = [
 
 [[package]]
 name = "mixtape-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2604,7 +2604,7 @@ dependencies = [
 
 [[package]]
 name = "mixtape-mixxx"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "anyhow",
  "chrono",
