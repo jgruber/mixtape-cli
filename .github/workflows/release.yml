@@ -29,7 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/') || inputs.upload_release
     outputs:
-      release_id: ${{ steps.create.outputs.release_id }}
+      # softprops/action-gh-release@v2 names its output `id`, NOT
+      # `release_id`. tauri-action then won't find it and prints
+      # "No releaseId or tagName provided, skipping all uploads..."
+      release_id: ${{ steps.create.outputs.id }}
     steps:
       - uses: actions/checkout@v4
       - name: Create draft release
@@ -98,6 +101,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           releaseId: ${{ needs.create-release.outputs.release_id }}
+          # Fallback so a missing releaseId still triggers an upload
+          # against the tag-named draft, instead of silently skipping.
+          tagName: ${{ github.ref_name }}
           projectPath: src-tauri
           args: ${{ matrix.args }}
           tauriScript: cargo tauri
