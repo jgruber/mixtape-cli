@@ -85,6 +85,12 @@ jobs:
           workspaces: '.'
           cache-on-failure: true
 
+      - name: Install tauri-cli
+        # tauri-action@v0 does NOT install cargo-tauri on its own for
+        # Rust-only projects; without this step the build fails with
+        # "error: no such command: `tauri`" on all three platforms.
+        run: cargo install tauri-cli --version '^2.0' --locked
+
       - name: Build + bundle (tauri-action)
         uses: tauri-apps/tauri-action@v0
         env:
