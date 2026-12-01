@@ -103,6 +103,15 @@ enum MixxxCmd {
     },
     /// Read-only scan of the Mixxx library for cleanup opportunities.
     Scan,
+    /// Apply a specific fix from a scan finding. Writes to the DB —
+    /// a snapshot is taken first (see `mixtape mixxx snapshot`).
+    Apply {
+        /// Finding id from `mixtape mixxx scan` (e.g. `missing-file:42`).
+        finding_id: String,
+        /// Which fix on that finding to run (e.g. `unlink`).
+        #[arg(long)]
+        fix: String,
+    },
 }
 
 #[tokio::main]
@@ -216,14 +225,31 @@ fn cmd_mixxx(sub: MixxxCmd) -> anyhow::Result<()> {
             }
             for f in &findings {
                 println!(
-                    "[{sev:<6}] {kind:?}: {summary}",
+                    "[{sev:<6}] {id}  {summary}",
                     sev = format!("{:?}", f.severity),
-                    kind = f.kind,
+                    id = f.id,
                     summary = f.summary
                 );
+                for fix in &f.fixes {
+                    println!("              apply --fix {}  ({})", fix.id, fix.label);
+                }
             }
             println!();
-            println!("{} findings total — `apply` lands in v0.2", findings.len());
+            println!("{} findings total.", findings.len());
+        }
+        MixxxCmd::Apply { finding_id, fix } => {
+            let mut db = Db::open(&paths.db_path)?;
+            let r = mixtape_mixxx::cleanup::apply(&mut db, &finding_id, &fix)?;
+            println!(
+                "applied {fid} fix={fx} — {rows} row(s) changed",
+                fid = r.finding_id,
+                fx = r.fix_id,
+                rows = r.rows_affected
+            );
+            for note in &r.notes {
+                println!("  · {note}");
+            }
+            println!("backup: {}", r.backup_path.display());
         }
     }
     Ok(())

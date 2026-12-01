@@ -155,6 +155,10 @@ pub(crate) mod test_fixture {
 
     pub fn fresh_conn() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
+        // Match real Mixxx behavior: FKs declared in the schema but
+        // not enforced, so orphan PlaylistTracks (etc.) can exist and
+        // be cleaned up.
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
         conn.execute_batch(CREATE_TABLES).unwrap();
         conn
     }

@@ -415,6 +415,18 @@ async fn doctor_scan() -> Result<Vec<mixtape_mixxx::cleanup::Finding>, String> {
     mixtape_mixxx::cleanup::scan(&db).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn doctor_apply(
+    finding_id: String,
+    fix_id: String,
+) -> Result<mixtape_mixxx::cleanup::ApplyResult, String> {
+    let paths = mixtape_mixxx::MixxxPaths::discover()
+        .ok_or_else(|| "no Mixxx install found".to_string())?;
+    let mut db = mixtape_mixxx::Db::open(&paths.db_path).map_err(|e| e.to_string())?;
+    mixtape_mixxx::cleanup::apply(&mut db, &finding_id, &fix_id)
+        .map_err(|e| e.to_string())
+}
+
 // ---------- Entry ----------
 
 fn main() {
@@ -438,6 +450,7 @@ fn main() {
             mixxx_push,
             mixxx_rescan,
             doctor_scan,
+            doctor_apply,
             ping,
         ])
         .setup(|app| {

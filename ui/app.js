@@ -315,23 +315,71 @@ async function scanDoctor() {
     }
     host.innerHTML = "";
     for (const f of findings) {
-      const card = document.createElement("div");
-      card.className = `finding finding-${f.severity}`;
-      card.innerHTML = `
-        <div class="finding-row">
-          <span class="sev sev-${f.severity}">${f.severity}</span>
-          <strong>${escapeHtml(f.summary)}</strong>
-        </div>
-        <div class="finding-detail">${escapeHtml(f.detail)}</div>
-      `;
-      host.appendChild(card);
+      host.appendChild(renderFinding(f));
     }
     const note = document.createElement("p");
     note.className = "lede";
-    note.textContent = "Applying fixes lands in v0.2. For now, scan is read-only — your DB is untouched.";
+    note.textContent =
+      "Each fix takes a mixxxdb.sqlite backup before touching your DB. " +
+      "If a fix goes wrong, replace the live file with that backup.";
     host.appendChild(note);
   } catch (e) {
     host.textContent = `Scan failed: ${e}`;
+  }
+}
+
+function renderFinding(f) {
+  const card = document.createElement("div");
+  card.className = `finding finding-${f.severity}`;
+  const fixButtons = (f.fixes || [])
+    .map((fx, i) => `
+      <button data-fix="${escapeHtml(fx.id)}"
+              data-fix-label="${escapeHtml(fx.label)}"
+              class="fix-btn">${escapeHtml(fx.label)}</button>
+    `)
+    .join("");
+  card.innerHTML = `
+    <div class="finding-row">
+      <span class="sev sev-${f.severity}">${f.severity}</span>
+      <strong>${escapeHtml(f.summary)}</strong>
+    </div>
+    <div class="finding-detail">${escapeHtml(f.detail)}</div>
+    <div class="fix-actions">${fixButtons}</div>
+    <div class="fix-result"></div>
+  `;
+  card.querySelectorAll(".fix-btn").forEach(btn => {
+    btn.addEventListener("click", async () => applyFix(f, btn, card));
+  });
+  return card;
+}
+
+async function applyFix(finding, btn, card) {
+  const fixId = btn.dataset.fix;
+  const label = btn.dataset.fixLabel;
+  if (!confirm(`Apply "${label}" to this finding?\n\nMixtape will take a mixxxdb.sqlite backup first.`)) return;
+  card.querySelectorAll(".fix-btn").forEach(b => b.disabled = true);
+  const resultEl = card.querySelector(".fix-result");
+  resultEl.textContent = "Applying…";
+  resultEl.className = "fix-result";
+  try {
+    const r = await invoke("doctor_apply", {
+      findingId: finding.id,
+      fixId,
+    });
+    const notes = (r.notes || []).map(n => `• ${n}`).join("\n");
+    resultEl.innerHTML = `
+      <strong>✓ ${r.rows_affected} row(s) changed</strong>
+      ${notes ? `<pre class="fix-notes">${escapeHtml(notes)}</pre>` : ""}
+      <div class="path">backup: ${escapeHtml(r.backup_path)}</div>
+    `;
+    resultEl.classList.add("ok");
+    // Collapse the finding-detail — the issue's gone, user doesn't
+    // need the original pitch anymore.
+    card.classList.add("finding-done");
+  } catch (e) {
+    resultEl.textContent = `✗ ${e}`;
+    resultEl.classList.add("fail");
+    card.querySelectorAll(".fix-btn").forEach(b => b.disabled = false);
   }
 }
 

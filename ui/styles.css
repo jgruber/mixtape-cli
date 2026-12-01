@@ -291,3 +291,41 @@ h1 { font-size: 1.6rem; margin: 0 0 0.3rem; flex: 0 0 auto; }
 .setting input[type="password"] { width: 100%; max-width: 420px; }
 
 #progress-title.fail { color: var(--err); }
+
+/* --- Doctor fix UI --- */
+.fix-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.fix-btn {
+  background: var(--bg-elev-2);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.fix-btn:hover { border-color: var(--accent); }
+.fix-btn:disabled { opacity: 0.4; cursor: default; }
+.fix-result {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+  color: var(--fg-dim);
+}
+.fix-result.ok { color: var(--ok); }
+.fix-result.fail { color: var(--err); }
+.fix-notes {
+  background: var(--bg-elev-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.4rem 0.6rem;
+  margin: 0.4rem 0 0.2rem;
+  font-size: 0.8rem;
+  color: var(--fg-dim);
+  white-space: pre-wrap;
+}
+.finding.finding-done { opacity: 0.65; }
+.finding.finding-done .finding-detail { display: none; }
