@@ -182,6 +182,11 @@ button:not(.go):not(.tab):hover { border-color: var(--accent); }
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* Fallback vertical scroll for views that stack naturally (Settings,
+     Find a track). Growing children like #findings and #progress-list have
+     their own internal scroll and `flex: 1 1 auto; min-height: 0`, so they
+     fill the view before this ever kicks in. */
+  overflow-y: auto;
 }
 .view.hidden { display: none; }
 h1 { font-size: 1.6rem; margin: 0 0 0.3rem; flex: 0 0 auto; }

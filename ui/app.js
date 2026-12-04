@@ -333,6 +333,14 @@ async function runSearch(ev) {
   const list = $("#find-results");
   list.innerHTML = "";
   if (!query) { status.textContent = ""; return; }
+
+  // YouTube search shells out to yt-dlp (`ytsearchN:…`); Spotify search is
+  // pure HTTP but the user's next click is Download, which also needs
+  // yt-dlp. Prompt once up front rather than ambush them after they pick.
+  if (!(await ensureVendorReady())) {
+    status.textContent = "Search needs yt-dlp — install it from the prompt and try again.";
+    return;
+  }
   status.textContent = `Searching ${findSource}…`;
 
   try {
