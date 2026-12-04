@@ -124,6 +124,7 @@ pub async fn youtube_search(
         cmd.args(["--js-runtimes".to_string(), format!("deno:{}", d.display())]);
     }
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::ytdl::no_console(&mut cmd);
     let out = cmd.output().await?;
     if !out.status.success() {
         anyhow::bail!(

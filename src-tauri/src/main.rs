@@ -322,11 +322,14 @@ async fn search_tracks(
 
     match source.as_str() {
         "spotify" => {
-            let client = build_api_client(&c, &http)
+            // Prefer credentials over anonymous for search: the anonymous
+            // tier hits 429 on `/v1/search` very quickly, while the
+            // Client-Credentials tier has a much higher ceiling.
+            let client = build_search_client(&c, &http)
                 .ok_or_else(|| "Spotify client unavailable".to_string())?;
             search::spotify_search(&client, &query, limit)
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(|e| friendly_spotify_err(&c, e))
         }
         "youtube" => {
             let ytdl = resolve_ytdl_options(&c)
@@ -467,7 +470,30 @@ fn resolve_ytdl_options(c: &Config) -> Result<mixtape_core::ytdl::YtdlOptions, S
 
 fn build_api_client(c: &Config, http: &reqwest::Client) -> Option<SpotifyClient> {
     let anon = AnonymousAuth::new(http.clone());
-    let creds = match (
+    let creds = configured_credentials(c, http);
+    let auth = Arc::new(HybridAuth::new(anon, creds));
+    Some(SpotifyClient::new(http.clone(), auth))
+}
+
+/// Like [`build_api_client`] but uses [`CredentialsFirstAuth`] so search
+/// hits the higher-limit Client-Credentials tier when the user has
+/// configured credentials. Without credentials this is identical to the
+/// hybrid client (still anonymous-only).
+fn build_search_client(c: &Config, http: &reqwest::Client) -> Option<SpotifyClient> {
+    let anon = AnonymousAuth::new(http.clone());
+    let creds = configured_credentials(c, http);
+    let auth: Arc<dyn mixtape_core::spotify::auth::SpotifyAuth> = match creds {
+        Some(c) => Arc::new(CredentialsFirstAuth { creds: c, anon }),
+        None => Arc::new(HybridAuth::new(anon, None)),
+    };
+    Some(SpotifyClient::new(http.clone(), auth))
+}
+
+fn configured_credentials(
+    c: &Config,
+    http: &reqwest::Client,
+) -> Option<ClientCredentialsAuth> {
+    match (
         c.spotify.client_id.as_deref(),
         c.spotify.client_secret.as_deref(),
     ) {
@@ -475,9 +501,54 @@ fn build_api_client(c: &Config, http: &reqwest::Client) -> Option<SpotifyClient>
             Some(ClientCredentialsAuth::new(id, secret, http.clone()))
         }
         _ => None,
-    };
-    let auth = Arc::new(HybridAuth::new(anon, creds));
-    Some(SpotifyClient::new(http.clone(), auth))
+    }
+}
+
+/// Auth that prefers credentials but falls back to anonymous on error.
+/// Used for search specifically — the anonymous `/v1/search` quota is
+/// too tight to be usable in practice.
+struct CredentialsFirstAuth {
+    creds: ClientCredentialsAuth,
+    anon: AnonymousAuth,
+}
+
+#[async_trait::async_trait]
+impl mixtape_core::spotify::auth::SpotifyAuth for CredentialsFirstAuth {
+    async fn token(
+        &self,
+    ) -> Result<
+        mixtape_core::spotify::auth::BearerToken,
+        mixtape_core::spotify::auth::SpotifyAuthError,
+    > {
+        match self.creds.token().await {
+            Ok(t) => Ok(t),
+            Err(e) => {
+                tracing::warn!(error = %e, "credentials token failed, falling back to anonymous");
+                self.anon.token().await
+            }
+        }
+    }
+    fn kind(&self) -> &'static str {
+        "credentials-first"
+    }
+}
+
+/// Decorate a Spotify error with a hint when the 429 is likely driven by
+/// anonymous rate limits.
+fn friendly_spotify_err(c: &Config, e: anyhow::Error) -> String {
+    let msg = e.to_string();
+    let is_429 = msg.contains("429");
+    let has_creds = c.spotify.client_id.as_deref().filter(|s| !s.is_empty()).is_some()
+        && c.spotify.client_secret.as_deref().filter(|s| !s.is_empty()).is_some();
+    if is_429 && !has_creds {
+        format!(
+            "Spotify rate-limited this request (HTTP 429). The anonymous \
+             tier is tight — add a Spotify Client ID + Secret in Settings \
+             for a much higher search limit."
+        )
+    } else {
+        msg
+    }
 }
 
 // ---------- Mixxx ----------

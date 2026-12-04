@@ -48,6 +48,18 @@ impl Default for YtdlOptions {
 /// content; web_safari is a secondary; default is the final fallback.
 pub const PLAYER_CLIENT_FALLBACK: &str = "youtube:player_client=tv_embedded,web_safari,default";
 
+/// Prevent a console window from flashing up when we spawn a headless
+/// child process (yt-dlp, ffmpeg, Deno) from a Windows GUI app. The
+/// subprocess still inherits our piped stdio — we just hide its window.
+/// No-op on Linux/macOS.
+#[cfg(windows)]
+pub(crate) fn no_console(cmd: &mut Command) {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(CREATE_NO_WINDOW);
+}
+#[cfg(not(windows))]
+pub(crate) fn no_console(_cmd: &mut Command) {}
+
 pub async fn fetch_track(
     track: &SpotifyTrack,
     dest_dir: &Path,
@@ -108,6 +120,7 @@ pub async fn fetch_track(
                 cmd.arg(a);
             }
             cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+            no_console(&mut cmd);
             cmd
         }
     };
@@ -224,6 +237,7 @@ pub async fn fetch_single(
                 cmd.arg(a);
             }
             cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+            no_console(&mut cmd);
             cmd
         }
     };

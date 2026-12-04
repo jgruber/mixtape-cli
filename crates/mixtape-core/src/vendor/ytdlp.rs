@@ -86,12 +86,12 @@ fn release_asset(t: &Target) -> anyhow::Result<&'static str> {
 /// Run `<yt-dlp> -U` to refresh the binary in place. Takes stdout/stderr
 /// as a captured string. Caller decides whether to log success or fail.
 pub async fn update(yt_dlp: &Path) -> anyhow::Result<String> {
-    let output = Command::new(yt_dlp)
-        .arg("-U")
+    let mut cmd = Command::new(yt_dlp);
+    cmd.arg("-U")
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()
-        .await?;
+        .stderr(Stdio::piped());
+    crate::ytdl::no_console(&mut cmd);
+    let output = cmd.output().await?;
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
     if !output.status.success() {

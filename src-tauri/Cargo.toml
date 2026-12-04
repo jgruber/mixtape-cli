@@ -26,3 +26,4 @@ tauri-plugin-dialog = "2"
 tauri-plugin-shell = "2"
 mixtape-core = { path = "../crates/mixtape-core" }
 mixtape-mixxx = { path = "../crates/mixtape-mixxx" }
+async-trait.workspace = true
