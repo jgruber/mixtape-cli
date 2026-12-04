@@ -9,6 +9,7 @@
 pub mod config;
 pub mod m3u;
 pub mod pipeline;
+pub mod search;
 pub mod spotify;
 pub mod tag;
 pub mod vendor;

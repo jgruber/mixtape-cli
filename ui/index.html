@@ -11,6 +11,7 @@
     <div class="brand">Mixtape</div>
     <nav>
       <button class="tab active" data-view="make">Make a set</button>
+      <button class="tab" data-view="find">Find a track</button>
       <button class="tab" data-view="doctor">Clean up library</button>
       <button class="tab" data-view="settings">Settings</button>
     </nav>
@@ -43,6 +44,31 @@
       </div>
     </section>
 
+    <!-- View: Find a track -->
+    <section class="view hidden" id="view-find">
+      <h1>Find a single track</h1>
+      <p class="lede">Search Spotify or YouTube. Pick a result to download
+      it to the Singles folder inside your download destination.</p>
+
+      <form id="find-form">
+        <label>
+          <span>Search</span>
+          <input type="text" id="find-query" placeholder="Artist and track name" autocomplete="off">
+        </label>
+        <div class="find-controls">
+          <div class="source-toggle" role="radiogroup" aria-label="Search source">
+            <button type="button" class="src-btn active" data-source="spotify">Spotify</button>
+            <button type="button" class="src-btn" data-source="youtube">YouTube</button>
+          </div>
+          <button class="go" type="submit">Search</button>
+        </div>
+      </form>
+
+      <div id="find-status" class="path"></div>
+      <ul id="find-results" class="find-results"></ul>
+      <div id="find-downloads"></div>
+    </section>
+
     <!-- View: Doctor -->
     <section class="view hidden" id="view-doctor">
       <h1>Clean up your Mixxx library</h1>
@@ -65,12 +91,16 @@
       <div class="setting">
         <strong>Mixxx MIDI controller</strong>
         <div class="path">Install the Mixtape controller preset so Mixxx can
-        rescan its library while it's running. One-time setup; after
-        clicking, open Mixxx → Preferences → Controllers → Mixtape → enable.</div>
+        rescan its library while it's running. On Windows you'll also need a
+        virtual MIDI port named "Mixtape" (loopMIDI) — the installer shows
+        the exact next steps once it's run. Mixxx must be restarted before
+        the preset appears.</div>
         <div class="setting-footer">
           <button id="install-controller">Install controller preset</button>
-          <span id="install-controller-result" class="path"></span>
+          <button id="diagnose-controller">Diagnose</button>
         </div>
+        <div id="install-controller-result" class="install-report"></div>
+        <div id="diagnose-controller-result" class="install-report"></div>
       </div>
 
       <div class="setting">

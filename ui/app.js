@@ -314,6 +314,154 @@ async function startMixtape(ev) {
   }
 }
 
+// ---------- Find a track ----------
+
+let findSource = "spotify";
+let singleUnlisten = null;
+let singleDoneUnlisten = null;
+const pendingSingles = new Map(); // key: "artist|title" → <div>
+
+function setFindSource(src) {
+  findSource = src;
+  $$(".src-btn").forEach(b => b.classList.toggle("active", b.dataset.source === src));
+}
+
+async function runSearch(ev) {
+  if (ev) ev.preventDefault();
+  const query = $("#find-query").value.trim();
+  const status = $("#find-status");
+  const list = $("#find-results");
+  list.innerHTML = "";
+  if (!query) { status.textContent = ""; return; }
+  status.textContent = `Searching ${findSource}…`;
+
+  try {
+    const hits = await invoke("search_tracks", { query, source: findSource, limit: 15 });
+    if (!hits.length) {
+      status.textContent = "No results.";
+      return;
+    }
+    status.textContent = `${hits.length} result${hits.length === 1 ? "" : "s"} — pick one to download`;
+    for (const h of hits) list.appendChild(renderHit(h));
+  } catch (e) {
+    status.textContent = `Search failed: ${e}`;
+  }
+}
+
+function renderHit(h) {
+  const li = document.createElement("li");
+  const title = h.title || "Unknown";
+  const artist = h.artist || h.uploader || "Unknown";
+  const dur = fmtDuration(h.duration_ms);
+  const meta = [
+    artist,
+    h.album,
+    dur,
+    h.source === "youtube" ? "YouTube" : "Spotify",
+  ].filter(Boolean).join(" · ");
+  li.innerHTML = `
+    <div>
+      <div class="hit-title">${escapeHtml(title)}</div>
+      <div class="hit-meta">${escapeHtml(meta)}</div>
+    </div>
+    <button class="hit-dl">Download</button>
+  `;
+  const btn = li.querySelector(".hit-dl");
+  btn.addEventListener("click", () => downloadHit(h, btn));
+  return li;
+}
+
+function fmtDuration(ms) {
+  if (!ms) return "";
+  const total = Math.round(ms / 1000);
+  const m = Math.floor(total / 60);
+  const s = String(total % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
+
+async function ensureSingleListeners() {
+  if (singleUnlisten && singleDoneUnlisten) return;
+  singleUnlisten = await listen("single/progress", (ev) => {
+    const p = ev.payload;
+    const key = `${p.artist || ""}|${p.title || ""}`;
+    let card = pendingSingles.get(key);
+    if (!card) {
+      card = makeSingleCard(p.title, p.artist);
+      pendingSingles.set(key, card);
+      $("#find-downloads").prepend(card);
+    }
+    const state = card.querySelector(".sp-state");
+    if (p.kind === "starting") {
+      state.textContent = "Starting…";
+      state.className = "sp-state";
+    } else if (p.kind === "downloading") {
+      state.textContent = p.pct > 0 ? `${p.pct.toFixed(1)}%` : "Downloading…";
+      state.className = "sp-state";
+    } else if (p.kind === "failed") {
+      state.textContent = `✗ ${p.reason || "failed"}`;
+      state.className = "sp-state fail";
+      card.classList.add("fail");
+    }
+  });
+  singleDoneUnlisten = await listen("single/done", (ev) => {
+    const d = ev.payload;
+    const key = `${d.artist || ""}|${d.title || ""}`;
+    let card = pendingSingles.get(key) || makeSingleCard(d.title, d.artist);
+    if (!card.isConnected) $("#find-downloads").prepend(card);
+    pendingSingles.set(key, card);
+    card.classList.add("ok");
+    const state = card.querySelector(".sp-state");
+    state.textContent = "✓ Done";
+    state.className = "sp-state ok";
+    const meta = card.querySelector(".sp-meta");
+    meta.textContent = d.path;
+    // Also flip the matching row's button back to ready.
+    $$(".find-results .hit-dl").forEach(btn => {
+      if (btn.dataset.key === key) {
+        btn.classList.remove("pending");
+        btn.classList.add("ok");
+        btn.textContent = "Downloaded";
+      }
+    });
+  });
+}
+
+function makeSingleCard(title, artist) {
+  const card = document.createElement("div");
+  card.className = "single-progress";
+  card.innerHTML = `
+    <div>
+      <div class="sp-label">${escapeHtml(title || "")}</div>
+      <div class="sp-meta">${escapeHtml(artist || "")}</div>
+    </div>
+    <div class="sp-state">Queued…</div>
+  `;
+  return card;
+}
+
+async function downloadHit(h, btn) {
+  if (!(await ensureVendorReady())) return;
+  await ensureSingleListeners();
+  const key = `${h.artist || ""}|${h.title || ""}`;
+  btn.classList.add("pending");
+  btn.dataset.key = key;
+  btn.disabled = true;
+  btn.textContent = "Downloading…";
+  try {
+    await invoke("download_single", { hit: h });
+  } catch (e) {
+    btn.classList.remove("pending");
+    btn.classList.add("fail");
+    btn.disabled = false;
+    btn.textContent = "Retry";
+    const card = makeSingleCard(h.title, h.artist);
+    card.classList.add("fail");
+    card.querySelector(".sp-state").textContent = `✗ ${e}`;
+    card.querySelector(".sp-state").className = "sp-state fail";
+    $("#find-downloads").prepend(card);
+  }
+}
+
 // ---------- Doctor ----------
 
 async function scanDoctor() {
@@ -430,15 +578,132 @@ async function installMixxxController() {
   const out = $("#install-controller-result");
   btn.disabled = true;
   out.textContent = "Installing…";
+  out.className = "install-report";
   try {
-    const paths = await invoke("mixxx_install_controller");
-    out.innerHTML = `<span class="ok">✓ Installed. Now in Mixxx → Preferences → Controllers → Mixtape → enable.</span>`;
-    console.log("controller files installed:", paths);
+    const r = await invoke("mixxx_install_controller");
+    console.log("controller install report:", r);
+    const fileRows = r.files.map(f => `
+      <li class="mono">
+        ${f.overwrote_existing ? "↻" : "+"}
+        ${escapeHtml(f.path)}
+        <span class="fg-dim">(${f.bytes.toLocaleString()} bytes)</span>
+      </li>
+    `).join("");
+    const isWindows = r.platform === "windows";
+    const nextSteps = isWindows ? `
+      <ol class="next-steps">
+        <li><strong>Install loopMIDI</strong> (free MIDI loopback driver).<br>
+            <code>https://www.tobias-erichsen.de/software/loopmidi.html</code>
+        </li>
+        <li>Open <strong>loopMIDI</strong> and add a port named exactly
+            <code>Mixtape</code> (click the <code>+</code> button).</li>
+        <li><strong>Restart Mixxx</strong> if it was open — Mixxx only scans
+            the controllers folder at startup.</li>
+        <li>Mixxx → <strong>Preferences → Controllers → Mixtape</strong>
+            → Enable → <em>Load Preset: Mixtape</em> → Apply.</li>
+      </ol>
+      <p class="path">
+        If "Mixtape" still isn't listed in Mixxx's Controllers sidebar, that
+        sidebar shows <em>MIDI devices</em>, not preset files — without a
+        virtual MIDI port named "Mixtape" nothing will appear even though
+        the preset is installed.
+      </p>
+    ` : `
+      <ol class="next-steps">
+        <li><strong>Restart Mixxx</strong> if it was open — Mixxx only scans
+            the controllers folder at startup.</li>
+        <li>Mixxx → <strong>Preferences → Controllers → Mixtape</strong>
+            → Enable → <em>Load Preset: Mixtape</em> → Apply.</li>
+      </ol>
+      <p class="path">
+        If "Mixtape" isn't listed, check the paths above — a mismatched
+        settings dir (e.g. Mixxx installed from the Microsoft Store or a
+        portable build) is the usual cause.
+      </p>
+    `;
+    const runningWarning = r.mixxx_was_running
+      ? `<p class="warn-line">⚠ Mixxx looks like it's running — please restart it before looking for the preset.</p>`
+      : "";
+    out.innerHTML = `
+      <div class="ok">✓ Wrote ${r.files.length} file(s) to:</div>
+      <div class="path mono">${escapeHtml(r.controllers_dir)}</div>
+      <ul class="install-files">${fileRows}</ul>
+      ${runningWarning}
+      <strong>Next steps${isWindows ? " on Windows" : ""}:</strong>
+      ${nextSteps}
+    `;
   } catch (e) {
     out.innerHTML = `<span class="fail">✗ ${escapeHtml(String(e))}</span>`;
   } finally {
     btn.disabled = false;
   }
+}
+
+async function diagnoseMixxxController() {
+  const btn = $("#diagnose-controller");
+  const out = $("#diagnose-controller-result");
+  btn.disabled = true;
+  out.textContent = "Checking…";
+  out.className = "install-report";
+  try {
+    const d = await invoke("mixxx_diagnose_controller");
+    console.log("controller diagnosis:", d);
+    const isWindows = /\\/.test(d.settings_dir); // rough but reliable
+    const presetOk = d.preset_files.every(f => f.present && f.bytes > 0);
+    const portOk = d.mixtape_midi_port_found;
+
+    const presetRows = d.preset_files.map(f => `
+      <li class="mono">
+        ${f.present ? "✓" : "✗"}
+        ${escapeHtml(f.path)}
+        ${f.present ? `<span class="fg-dim">(${f.bytes.toLocaleString()} bytes)</span>` : `<span class="fail">missing</span>`}
+      </li>
+    `).join("");
+
+    const altLocations = d.candidate_dirs
+      .filter(c => c.path !== d.settings_dir && c.has_db)
+      .map(c => `<li class="mono">⚠ ${escapeHtml(c.path)} <span class="fg-dim">(also has mixxxdb.sqlite)</span></li>`)
+      .join("");
+
+    const midiList = d.midi_ports.length === 0
+      ? `<li class="fg-dim">(no MIDI output ports visible to the OS)</li>`
+      : d.midi_ports.map(p => `
+          <li class="mono">${portMatches(p) ? "✓" : "·"} ${escapeHtml(p)}</li>
+        `).join("");
+
+    // The diagnosis is only as good as its verdict line. Put the single
+    // most-likely cause right at the top so the user doesn't have to
+    // interpret the checklist.
+    let verdict;
+    if (!presetOk) {
+      verdict = `<p class="fail"><strong>Verdict:</strong> the preset files aren't where Mixxx looks for them. See the paths below.</p>`;
+    } else if (isWindows && !portOk) {
+      verdict = `<p class="warn-line"><strong>This is why Mixtape isn't showing up:</strong> Mixxx's Controllers sidebar lists MIDI <em>devices</em>, not preset files. No MIDI port named "Mixtape" is currently visible to Windows, so there's nothing for the preset to attach to. Install <strong>loopMIDI</strong> and create a port named exactly <code>Mixtape</code> — then restart Mixxx.</p>`;
+    } else if (d.mixxx_running) {
+      verdict = `<p class="warn-line"><strong>Mixxx is currently running.</strong> It scans the controllers folder only at startup — close and reopen Mixxx, then check Preferences → Controllers again.</p>`;
+    } else {
+      verdict = `<p class="ok"><strong>Verdict:</strong> everything looks right on the Mixtape side. Open Mixxx → Preferences → Controllers → Mixtape (or your loopMIDI "Mixtape" port) → Enable → Load Preset: Mixtape → Apply.</p>`;
+    }
+
+    out.innerHTML = `
+      ${verdict}
+      <div><strong>Mixxx settings dir:</strong></div>
+      <div class="path mono">${escapeHtml(d.settings_dir)}</div>
+      ${altLocations ? `<div style="margin-top:0.4rem"><strong>Other Mixxx dirs with a DB (possibly the one Mixxx is actually using):</strong><ul class="install-files">${altLocations}</ul></div>` : ""}
+      <div style="margin-top:0.4rem"><strong>Preset files in that folder:</strong></div>
+      <ul class="install-files">${presetRows}</ul>
+      <div style="margin-top:0.4rem"><strong>MIDI output ports the OS currently exposes:</strong></div>
+      <ul class="install-files">${midiList}</ul>
+    `;
+  } catch (e) {
+    out.innerHTML = `<span class="fail">✗ ${escapeHtml(String(e))}</span>`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function portMatches(name) {
+  return name.toLowerCase().includes("mixtape");
 }
 
 async function pickDestDir() {
@@ -460,10 +725,13 @@ function escapeHtml(s) {
 
 $$(".tab").forEach(t => t.addEventListener("click", () => switchView(t.dataset.view)));
 $("#make-form").addEventListener("submit", startMixtape);
+$("#find-form")?.addEventListener("submit", runSearch);
+$$(".src-btn").forEach(b => b.addEventListener("click", () => setFindSource(b.dataset.source)));
 $("#doctor-scan").addEventListener("click", scanDoctor);
 $("#pick-dest")?.addEventListener("click", pickDestDir);
 $("#settings-save")?.addEventListener("click", saveSettings);
 $("#install-controller")?.addEventListener("click", installMixxxController);
+$("#diagnose-controller")?.addEventListener("click", diagnoseMixxxController);
 
 refreshMixxxStatus();
 loadSettings();

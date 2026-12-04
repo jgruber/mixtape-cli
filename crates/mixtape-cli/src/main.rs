@@ -53,6 +53,31 @@ enum Cmd {
         /// Spotify playlist URL or URI.
         url: String,
     },
+    /// Search Spotify or YouTube for individual tracks.
+    Search {
+        /// Query string. Artist + title usually works best.
+        query: Vec<String>,
+        /// Which source to search: spotify (default) or youtube.
+        #[arg(long, default_value = "spotify")]
+        source: String,
+        /// Max results to return (1–25 for youtube, 1–50 for spotify).
+        #[arg(long, default_value_t = 15)]
+        limit: u32,
+        /// Print results as a JSON array for piping into scripts or
+        /// into `mixtape get`.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Download one track picked from a prior `mixtape search` result.
+    /// Pass the hit as JSON on stdin or with --hit '{json}'.
+    Get {
+        /// JSON of a single search hit. Omit to read from stdin.
+        #[arg(long)]
+        hit: Option<String>,
+        /// Destination override. Defaults to `<dest_dir>/Singles/`.
+        #[arg(long)]
+        dest: Option<PathBuf>,
+    },
     /// Fetch the current Spotify web-player bundle, extract the live
     /// TOTP secret table, and save it. Updates the anonymous-auth path
     /// without rebuilding the binary.
@@ -112,6 +137,9 @@ enum MixxxCmd {
         #[arg(long)]
         from: Option<PathBuf>,
     },
+    /// Diagnose why the Mixtape controller may not be showing up in
+    /// Mixxx — settings dir, preset files on disk, visible MIDI ports.
+    DiagnoseController,
     /// Read-only scan of the Mixxx library for cleanup opportunities.
     Scan,
     /// Apply a specific fix from a scan finding. Writes to the DB —
@@ -149,6 +177,13 @@ async fn main() -> anyhow::Result<()> {
             client_secret,
         } => cmd_login(client_id, client_secret),
         Cmd::Peek { url } => cmd_peek(url).await,
+        Cmd::Search {
+            query,
+            source,
+            limit,
+            json,
+        } => cmd_search(query.join(" "), source, limit, json).await,
+        Cmd::Get { hit, dest } => cmd_get(hit, dest).await,
         Cmd::RefreshSecrets { out } => cmd_refresh_secrets(out).await,
         Cmd::Doctor { update } => cmd_doctor(update).await,
         Cmd::UpdateYtdlp => cmd_update_ytdlp().await,
@@ -249,14 +284,111 @@ fn cmd_mixxx(sub: MixxxCmd) -> anyhow::Result<()> {
                 // should pass --from. CLI is a dev tool.
                 PathBuf::from("mixxx-controller")
             });
-            let installed = mixtape_mixxx::rescan::install_controller_files(&paths, &src)?;
-            println!("installed:");
-            for p in &installed {
-                println!("  {}", p.display());
+            let report = mixtape_mixxx::rescan::install_controller_files(&paths, &src)?;
+            println!("controllers dir: {}", report.controllers_dir.display());
+            for f in &report.files {
+                println!(
+                    "  {}{} ({} bytes)",
+                    if f.overwrote_existing { "↻ " } else { "+ " },
+                    f.path.display(),
+                    f.bytes
+                );
+            }
+            if report.mixxx_was_running {
+                println!();
+                println!(
+                    "note: Mixxx looks like it's running — restart it so it \
+                     picks up the new preset."
+                );
             }
             println!();
-            println!("Now open Mixxx → Preferences → Controllers → \"Mixtape\"");
-            println!("→ Enable → Load Preset: \"Mixtape\" → Apply.");
+            #[cfg(target_os = "windows")]
+            {
+                println!("Next steps on Windows:");
+                println!("  1. Install loopMIDI (http://www.tobias-erichsen.de/software/loopmidi.html).");
+                println!("  2. Open loopMIDI and add a port named exactly: Mixtape");
+                println!("  3. (Re)start Mixxx.");
+                println!("  4. Mixxx → Preferences → Controllers → \"Mixtape\" → Enable");
+                println!("     → Load Preset → \"Mixtape\" → Apply.");
+                println!();
+                println!(
+                    "Mixxx's Controllers sidebar lists MIDI devices, not preset files, \
+                     so without a virtual MIDI port named \"Mixtape\" nothing will \
+                     appear even though the preset is installed."
+                );
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                println!("Now open Mixxx → Preferences → Controllers → \"Mixtape\"");
+                println!("→ Enable → Load Preset: \"Mixtape\" → Apply.");
+                println!();
+                println!(
+                    "If \"Mixtape\" isn't listed, Mixxx may need a restart — it only \
+                     scans the controllers folder at startup."
+                );
+            }
+        }
+        MixxxCmd::DiagnoseController => {
+            let d = mixtape_mixxx::rescan::diagnose(&paths);
+            println!("Mixxx settings dir: {}", d.settings_dir.display());
+            println!();
+            println!("Candidate dirs we considered:");
+            for c in &d.candidate_dirs {
+                let marker = if c.has_db { "✓" } else if c.exists { "·" } else { " " };
+                println!(
+                    "  {marker} {}{}",
+                    c.path.display(),
+                    if c.has_db { "  (mixxxdb.sqlite present)" } else { "" }
+                );
+            }
+            println!();
+            println!("Preset files:");
+            for f in &d.preset_files {
+                if f.present {
+                    println!("  ✓ {} ({} bytes)", f.path.display(), f.bytes);
+                } else {
+                    println!("  ✗ {} (MISSING)", f.path.display());
+                }
+            }
+            println!();
+            println!("Visible MIDI output ports:");
+            if d.midi_ports.is_empty() {
+                println!("  (none — the OS reports zero MIDI output ports)");
+            } else {
+                for p in &d.midi_ports {
+                    let ok = p.to_ascii_lowercase().contains("mixtape");
+                    println!("  {} {}", if ok { "✓" } else { "·" }, p);
+                }
+            }
+            println!();
+            let preset_ok = d.preset_files.iter().all(|f| f.present && f.bytes > 0);
+            if !preset_ok {
+                println!(
+                    "Verdict: preset files aren't where Mixxx looks. \
+                     Re-run `mixtape mixxx install-controller`, and check \
+                     above whether a different candidate dir has the DB — \
+                     that's the settings dir Mixxx is actually using."
+                );
+            } else if !d.mixtape_midi_port_found {
+                println!(
+                    "Verdict: no MIDI port named \"Mixtape\" is visible to the OS. \
+                     Mixxx's Controllers sidebar lists DEVICES, not preset files, \
+                     so without such a port nothing appears there. On Windows: \
+                     install loopMIDI (http://www.tobias-erichsen.de/software/loopmidi.html), \
+                     add a port named exactly \"Mixtape\", then restart Mixxx."
+                );
+            } else if d.mixxx_running {
+                println!(
+                    "Verdict: Mixxx looks like it's running. It scans controllers \
+                     only at startup — close and reopen Mixxx."
+                );
+            } else {
+                println!(
+                    "Verdict: everything on our side looks correct. Open Mixxx → \
+                     Preferences → Controllers → Mixtape → Enable → Load Preset \
+                     \"Mixtape\" → Apply."
+                );
+            }
         }
         MixxxCmd::Scan => {
             let db = Db::open_readonly(&paths.db_path)?;
@@ -362,6 +494,162 @@ async fn cmd_refresh_secrets(out: Option<PathBuf>) -> anyhow::Result<()> {
     print!("→ refreshed {} entries: ", table.entries.len());
     let versions: Vec<_> = table.entries.iter().map(|(v, _)| format!("v{v}")).collect();
     println!("{}", versions.join(", "));
+    Ok(())
+}
+
+async fn cmd_search(
+    query: String,
+    source: String,
+    limit: u32,
+    as_json: bool,
+) -> anyhow::Result<()> {
+    use mixtape_core::search::{self, SearchSource};
+    let query = query.trim().to_string();
+    if query.is_empty() {
+        anyhow::bail!("empty query");
+    }
+
+    let cfg: Config = config::load()?;
+    let http = reqwest::Client::builder()
+        .user_agent(mixtape_core::spotify::client::USER_AGENT)
+        .build()?;
+
+    let hits = match source.as_str() {
+        "spotify" => {
+            let client = build_api_client(&cfg, &http)
+                .ok_or_else(|| anyhow::anyhow!("no Spotify client could be built"))?;
+            search::spotify_search(&client, &query, limit).await?
+        }
+        "youtube" | "yt" => {
+            let ytdl = build_ytdl_options(&cfg).await;
+            search::youtube_search(&ytdl, &query, limit.min(25) as u8).await?
+        }
+        other => anyhow::bail!("unknown --source {other} (try spotify or youtube)"),
+    };
+
+    if as_json {
+        println!("{}", serde_json::to_string(&hits)?);
+        return Ok(());
+    }
+
+    if hits.is_empty() {
+        println!("no results for {query:?}");
+        return Ok(());
+    }
+
+    println!(
+        "{} results from {} for {:?}",
+        hits.len(),
+        match hits[0].source {
+            SearchSource::Spotify => "Spotify",
+            SearchSource::Youtube => "YouTube",
+        },
+        query
+    );
+    println!();
+    // Pretty two-row-per-hit listing with aligned numbering so it reads
+    // as a menu, not a wall of text.
+    let n_width = hits.len().to_string().len();
+    for (i, h) in hits.iter().enumerate() {
+        let n = i + 1;
+        let dur = if h.duration_ms > 0 {
+            let total = h.duration_ms / 1000;
+            format!("{}:{:02}", total / 60, total % 60)
+        } else {
+            "--:--".to_string()
+        };
+        let artist = if h.artist.is_empty() {
+            h.uploader.as_deref().unwrap_or("—")
+        } else {
+            &h.artist
+        };
+        println!("  {n:>w$}. {title}", n = n, w = n_width, title = h.title);
+        let mut meta_parts: Vec<String> = vec![artist.to_string()];
+        if let Some(a) = &h.album {
+            meta_parts.push(a.clone());
+        }
+        meta_parts.push(dur);
+        println!(
+            "  {pad}  {meta}",
+            pad = " ".repeat(n_width),
+            meta = meta_parts.join("  ·  ")
+        );
+    }
+    println!();
+    println!("To download one, pipe the JSON form into `mixtape get`:");
+    println!(
+        "  mixtape search --json {src} {q} | jq '.[N-1]' | mixtape get",
+        src = if matches!(hits[0].source, SearchSource::Spotify) {
+            "--source spotify"
+        } else {
+            "--source youtube"
+        },
+        q = shell_quote(&query),
+    );
+    Ok(())
+}
+
+fn shell_quote(s: &str) -> String {
+    if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}
+
+async fn cmd_get(hit_json: Option<String>, dest: Option<PathBuf>) -> anyhow::Result<()> {
+    use mixtape_core::search::SearchHit;
+    use mixtape_core::ytdl::{self, SingleRequest};
+
+    let raw = match hit_json {
+        Some(s) => s,
+        None => {
+            let mut buf = String::new();
+            use std::io::Read;
+            std::io::stdin().read_to_string(&mut buf)?;
+            buf
+        }
+    };
+    let raw = raw.trim();
+    if raw.is_empty() {
+        anyhow::bail!("expected a SearchHit on stdin or --hit <json>");
+    }
+    let hit: SearchHit = serde_json::from_str(raw)
+        .with_context(|| "parsing SearchHit JSON — pass the output of `mixtape search --json` (a single element, e.g. via `jq '.[0]'`)")?;
+
+    let cfg = config::load()?;
+    let ytdl_opts = build_ytdl_options(&cfg).await;
+    let dest_dir = dest.unwrap_or_else(|| {
+        cfg.paths
+            .dest_dir
+            .clone()
+            .unwrap_or_else(config::default_dest_dir)
+            .join("Singles")
+    });
+    std::fs::create_dir_all(&dest_dir)
+        .with_context(|| format!("creating {}", dest_dir.display()))?;
+
+    let req = SingleRequest {
+        title: hit.title.clone(),
+        artist: hit.artist.clone(),
+        youtube_url: hit.youtube_url.clone(),
+    };
+
+    println!("→ downloading {} — {}", req.artist, req.title);
+    let last_pct = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let last_pct_cb = last_pct.clone();
+    let on_progress = move |pct: f32| {
+        let p = pct as u32;
+        let prev = last_pct_cb.load(std::sync::atomic::Ordering::Relaxed);
+        if p > prev {
+            last_pct_cb.store(p, std::sync::atomic::Ordering::Relaxed);
+            print!("\r  {p:>3}%   ");
+            use std::io::Write;
+            let _ = std::io::stdout().flush();
+        }
+    };
+    let result = ytdl::fetch_single(&req, &dest_dir, &ytdl_opts, on_progress).await?;
+    println!("\r  ✓ {}", result.path.display());
     Ok(())
 }
 

@@ -20,6 +20,7 @@ use tauri::{AppHandle, Emitter};
 
 use mixtape_core::config::{self as cfg, Config};
 use mixtape_core::pipeline::{self, PipelineOptions, PipelineResult};
+use mixtape_core::search::{self, SearchHit, SearchSource};
 use mixtape_core::spotify::{AnonymousAuth, ClientCredentialsAuth, HybridAuth, SpotifyClient};
 use mixtape_core::vendor;
 use mixtape_core::Progress;
@@ -254,28 +255,8 @@ async fn run_pipeline(
     let spotify = build_api_client(&c, &http);
     tracing::info!(have_api = spotify.is_some(), "run_pipeline: auth built");
 
-    // Resolve vendor paths; refuse to start if yt-dlp/ffmpeg aren't ready.
-    let vdir = vendor::vendor_dir();
-    let yt_dlp = c
-        .paths
-        .yt_dlp
-        .clone()
-        .or_else(|| {
-            vdir.as_deref()
-                .and_then(vendor::ytdlp::local_path)
-                .filter(|p| p.exists())
-        })
-        .ok_or_else(|| "yt-dlp not installed — run the first-launch setup".to_string())?;
-    tracing::info!(yt_dlp = %yt_dlp.display(), "run_pipeline: yt-dlp located");
-    let ffmpeg = c.paths.ffmpeg.clone().or_else(|| {
-        vdir.as_deref()
-            .and_then(vendor::ffmpeg::local_path)
-            .filter(|p| p.exists())
-    });
-    let deno = vdir
-        .as_deref()
-        .and_then(vendor::deno::local_path)
-        .filter(|p| p.exists());
+    let ytdl = resolve_ytdl_options(&c)?;
+    tracing::info!(yt_dlp = %ytdl.yt_dlp.display(), "run_pipeline: yt-dlp located");
 
     let dest_root = c
         .paths
@@ -283,13 +264,6 @@ async fn run_pipeline(
         .clone()
         .unwrap_or_else(cfg::default_dest_dir);
     std::fs::create_dir_all(&dest_root).map_err(|e| e.to_string())?;
-
-    let ytdl = mixtape_core::ytdl::YtdlOptions {
-        yt_dlp,
-        ffmpeg,
-        deno,
-        ..Default::default()
-    };
 
     let app_for_cb = app.clone();
     let on_progress: Arc<dyn Fn(Progress) + Send + Sync> = Arc::new(move |p| {
@@ -325,6 +299,170 @@ async fn run_pipeline(
         },
     );
     Ok(())
+}
+
+// ---------- Search & single-track download ----------
+
+#[tauri::command]
+async fn search_tracks(
+    query: String,
+    source: String,
+    limit: Option<u32>,
+) -> Result<Vec<SearchHit>, String> {
+    let query = query.trim().to_string();
+    if query.is_empty() {
+        return Ok(vec![]);
+    }
+    let limit = limit.unwrap_or(15);
+    let c = cfg::load().map_err(|e| e.to_string())?;
+    let http = reqwest::Client::builder()
+        .user_agent(mixtape_core::spotify::client::USER_AGENT)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+    match source.as_str() {
+        "spotify" => {
+            let client = build_api_client(&c, &http)
+                .ok_or_else(|| "Spotify client unavailable".to_string())?;
+            search::spotify_search(&client, &query, limit)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "youtube" => {
+            let ytdl = resolve_ytdl_options(&c)
+                .map_err(|e| format!("yt-dlp not available: {e}"))?;
+            search::youtube_search(&ytdl, &query, limit.min(25) as u8)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        other => Err(format!("unknown source: {other}")),
+    }
+}
+
+#[derive(Serialize, Clone)]
+struct SingleDone {
+    title: String,
+    artist: String,
+    path: String,
+    format: String,
+}
+
+/// Download a single track from a `SearchHit`. Emits `single/progress`
+/// per yt-dlp step and a final `single/done`. The file lands under
+/// `<dest_dir>/Singles/`.
+#[tauri::command]
+async fn download_single(app: AppHandle, hit: SearchHit) -> Result<(), String> {
+    tracing::info!(title = %hit.title, artist = %hit.artist, source = ?hit.source, "download_single invoked");
+    tokio::spawn(async move {
+        if let Err(e) = run_single(app.clone(), hit).await {
+            tracing::error!(error = %e, "download_single failed");
+            let _ = app.emit(
+                "single/progress",
+                serde_json::json!({ "kind": "failed", "reason": e }),
+            );
+        }
+    });
+    Ok(())
+}
+
+async fn run_single(app: AppHandle, hit: SearchHit) -> Result<(), String> {
+    let c = cfg::load().map_err(|e| e.to_string())?;
+    let ytdl = resolve_ytdl_options(&c).map_err(|e| e.to_string())?;
+
+    let dest_root = c
+        .paths
+        .dest_dir
+        .clone()
+        .unwrap_or_else(cfg::default_dest_dir);
+    let singles_dir = dest_root.join("Singles");
+    std::fs::create_dir_all(&singles_dir).map_err(|e| e.to_string())?;
+
+    let title = hit.title.clone();
+    let artist = if matches!(hit.source, SearchSource::Youtube) {
+        // The "artist" we stuffed into a YouTube hit is really the
+        // channel name — fine for the filename, but not something we
+        // want to lie about. Keep it, just note it.
+        hit.artist.clone()
+    } else {
+        hit.artist.clone()
+    };
+
+    let _ = app.emit(
+        "single/progress",
+        serde_json::json!({
+            "kind": "starting",
+            "title": title,
+            "artist": artist,
+        }),
+    );
+
+    let req = mixtape_core::ytdl::SingleRequest {
+        title: title.clone(),
+        artist: artist.clone(),
+        youtube_url: hit.youtube_url.clone(),
+    };
+
+    let app_cb = app.clone();
+    let cb_title = title.clone();
+    let cb_artist = artist.clone();
+    let on_progress = move |pct: f32| {
+        let _ = app_cb.emit(
+            "single/progress",
+            serde_json::json!({
+                "kind": "downloading",
+                "title": cb_title,
+                "artist": cb_artist,
+                "pct": pct,
+            }),
+        );
+    };
+
+    let result = mixtape_core::ytdl::fetch_single(&req, &singles_dir, &ytdl, on_progress)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let _ = app.emit(
+        "single/done",
+        SingleDone {
+            title: result.title,
+            artist: result.artist,
+            path: result.path.display().to_string(),
+            format: result.format,
+        },
+    );
+    Ok(())
+}
+
+/// Resolve `YtdlOptions` the same way the playlist pipeline does, so
+/// search and single-download behave identically. Fails fast when
+/// yt-dlp isn't installed yet.
+fn resolve_ytdl_options(c: &Config) -> Result<mixtape_core::ytdl::YtdlOptions, String> {
+    let vdir = vendor::vendor_dir();
+    let yt_dlp = c
+        .paths
+        .yt_dlp
+        .clone()
+        .or_else(|| {
+            vdir.as_deref()
+                .and_then(vendor::ytdlp::local_path)
+                .filter(|p| p.exists())
+        })
+        .ok_or_else(|| "yt-dlp not installed — run the first-launch setup".to_string())?;
+    let ffmpeg = c.paths.ffmpeg.clone().or_else(|| {
+        vdir.as_deref()
+            .and_then(vendor::ffmpeg::local_path)
+            .filter(|p| p.exists())
+    });
+    let deno = vdir
+        .as_deref()
+        .and_then(vendor::deno::local_path)
+        .filter(|p| p.exists());
+    Ok(mixtape_core::ytdl::YtdlOptions {
+        yt_dlp,
+        ffmpeg,
+        deno,
+        ..Default::default()
+    })
 }
 
 fn build_api_client(c: &Config, http: &reqwest::Client) -> Option<SpotifyClient> {
@@ -409,17 +547,38 @@ async fn mixxx_rescan(
     }))
 }
 
+#[derive(Serialize)]
+struct ControllerInstallResult {
+    controllers_dir: String,
+    files: Vec<ControllerInstalledFile>,
+    mixxx_was_running: bool,
+    platform: &'static str,
+}
+
+#[derive(Serialize)]
+struct ControllerInstalledFile {
+    path: String,
+    bytes: u64,
+    overwrote_existing: bool,
+}
+
 /// Install the Mixtape MIDI controller preset into Mixxx's controllers
 /// directory. The source dir contains Mixtape.midi.xml +
 /// Mixtape.scripts.js; the app bundles these alongside the binary so
-/// the installer is self-contained at runtime.
+/// the installer is self-contained at runtime. Returns the full install
+/// report so the UI can show the user where the files really landed —
+/// "nothing appeared in Mixxx" has two separate common causes (Mixxx
+/// needs restart; Windows needs a virtual MIDI port) that we spell out
+/// up-front.
 #[tauri::command]
-async fn mixxx_install_controller(app: AppHandle) -> Result<Vec<String>, String> {
+async fn mixxx_install_controller(app: AppHandle) -> Result<ControllerInstallResult, String> {
     use tauri::Manager;
     let paths = mixtape_mixxx::MixxxPaths::discover()
         .ok_or_else(|| "no Mixxx install found".to_string())?;
     // Resolve the bundled controller dir relative to the installed app
-    // binary. In dev builds, fall back to the repo layout.
+    // binary. In dev builds, fall back to the repo layout. On Windows
+    // Tauri places resources under <install_dir>\resources\, which is
+    // what resource_dir() returns.
     let resource_dir = app.path().resource_dir().map_err(|e| e.to_string())?;
     let candidates = [
         resource_dir.join("mixxx-controller"),
@@ -429,16 +588,40 @@ async fn mixxx_install_controller(app: AppHandle) -> Result<Vec<String>, String>
     ];
     let src = candidates.iter().find(|p| p.exists()).ok_or_else(|| {
         format!(
-            "could not find bundled mixxx-controller/ (looked in {:?})",
+            "could not find bundled mixxx-controller/ (looked in: {})",
             candidates
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
         )
     })?;
-    let installed =
-        mixtape_mixxx::rescan::install_controller_files(&paths, src).map_err(|e| e.to_string())?;
-    Ok(installed
-        .into_iter()
-        .map(|p| p.display().to_string())
-        .collect())
+    let report = mixtape_mixxx::rescan::install_controller_files(&paths, src)
+        .map_err(|e| e.to_string())?;
+    Ok(ControllerInstallResult {
+        controllers_dir: report.controllers_dir.display().to_string(),
+        files: report
+            .files
+            .into_iter()
+            .map(|f| ControllerInstalledFile {
+                path: f.path.display().to_string(),
+                bytes: f.bytes,
+                overwrote_existing: f.overwrote_existing,
+            })
+            .collect(),
+        mixxx_was_running: report.mixxx_was_running,
+        platform: std::env::consts::OS,
+    })
+}
+
+/// Full diagnostic of why the Mixtape controller may or may not be
+/// visible in Mixxx. Returned as structured JSON for the UI to render
+/// as a checklist.
+#[tauri::command]
+async fn mixxx_diagnose_controller() -> Result<mixtape_mixxx::rescan::ControllerDiagnosis, String> {
+    let paths = mixtape_mixxx::MixxxPaths::discover()
+        .ok_or_else(|| "no Mixxx install found".to_string())?;
+    Ok(mixtape_mixxx::rescan::diagnose(&paths))
 }
 
 #[tauri::command]
@@ -479,9 +662,12 @@ fn main() {
             settings_get,
             settings_set,
             start_mixtape,
+            search_tracks,
+            download_single,
             mixxx_push,
             mixxx_rescan,
             mixxx_install_controller,
+            mixxx_diagnose_controller,
             doctor_scan,
             doctor_apply,
             ping,

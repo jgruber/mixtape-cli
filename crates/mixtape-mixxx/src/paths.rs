@@ -44,11 +44,32 @@ impl MixxxPaths {
         }
     }
 
-    fn candidates() -> Vec<PathBuf> {
+    /// All directories we probe, in priority order. Public so diagnostics
+    /// can show the user what we considered — "Mixxx not detected" is
+    /// much easier to debug when the user can see every path we tried.
+    pub fn candidates() -> Vec<PathBuf> {
         let mut out = Vec::new();
         #[cfg(target_os = "windows")]
         if let Some(local) = dirs::data_local_dir() {
+            // Default installer / portable: %LOCALAPPDATA%\Mixxx\
             out.push(local.join("Mixxx"));
+            // Microsoft Store (MSIX-sandboxed) build: the publisher id
+            // suffix is a per-install hash so we glob through Packages\
+            // looking for anything whose folder name starts with
+            // "MixxxDJSoftware.Mixxx_". Each match stores its data at
+            // <pkg>\LocalCache\Local\Mixxx\.
+            let packages = local.join("Packages");
+            if let Ok(entries) = std::fs::read_dir(&packages) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name();
+                    let Some(name) = name.to_str() else { continue };
+                    if name.starts_with("MixxxDJSoftware.Mixxx_")
+                        || name.starts_with("Mixxx_")
+                    {
+                        out.push(entry.path().join("LocalCache").join("Local").join("Mixxx"));
+                    }
+                }
+            }
         }
         #[cfg(target_os = "linux")]
         {

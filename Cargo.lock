@@ -2542,7 +2542,7 @@ dependencies = [
 
 [[package]]
 name = "mixtape-app"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "anyhow",
  "mixtape-core",
@@ -2561,13 +2561,14 @@ dependencies = [
 
 [[package]]
 name = "mixtape-cli"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "anyhow",
  "clap",
  "mixtape-core",
  "mixtape-mixxx",
  "reqwest 0.12.28",
+ "serde_json",
  "tokio",
  "toml 0.8.23",
  "tracing",
@@ -2576,7 +2577,7 @@ dependencies = [
 
 [[package]]
 name = "mixtape-core"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2604,7 +2605,7 @@ dependencies = [
 
 [[package]]
 name = "mixtape-mixxx"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "anyhow",
  "chrono",

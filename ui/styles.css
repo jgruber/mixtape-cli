@@ -329,3 +329,142 @@ h1 { font-size: 1.6rem; margin: 0 0 0.3rem; flex: 0 0 auto; }
 }
 .finding.finding-done { opacity: 0.65; }
 .finding.finding-done .finding-detail { display: none; }
+
+/* --- Find a track --- */
+.find-controls {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.source-toggle {
+  display: inline-flex;
+  background: var(--bg-elev-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px;
+}
+.src-btn {
+  background: transparent;
+  color: var(--fg-dim);
+  border: 0;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.src-btn.active {
+  background: var(--accent);
+  color: #1a0d07;
+  font-weight: 600;
+}
+.src-btn:not(.active):hover { color: var(--fg); }
+
+#find-status {
+  margin-top: 0.75rem;
+  min-height: 1.2rem;
+}
+
+.find-results {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.find-results li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 0.4rem;
+}
+.find-results .hit-title {
+  font-weight: 600;
+  margin-bottom: 0.15rem;
+}
+.find-results .hit-meta {
+  font-size: 0.82rem;
+  color: var(--fg-dim);
+}
+.find-results .hit-dl {
+  background: var(--bg-elev-2);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.4rem 0.8rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.find-results .hit-dl:hover { border-color: var(--accent); }
+.find-results .hit-dl.pending { opacity: 0.6; cursor: progress; }
+.find-results .hit-dl.ok { color: var(--ok); border-color: var(--ok); }
+.find-results .hit-dl.fail { color: var(--err); border-color: var(--err); }
+
+#find-downloads {
+  margin-top: 1rem;
+  flex: 0 0 auto;
+}
+.single-progress {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.6rem 0.8rem;
+  margin-bottom: 0.4rem;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1rem;
+  align-items: center;
+}
+.single-progress .sp-label { font-size: 0.9rem; }
+.single-progress .sp-meta  { font-size: 0.78rem; color: var(--fg-dim); margin-top: 0.1rem; }
+.single-progress.ok   { border-color: var(--ok); }
+.single-progress.fail { border-color: var(--err); }
+.single-progress .sp-state.ok   { color: var(--ok);  }
+.single-progress .sp-state.fail { color: var(--err); }
+
+/* --- Controller install report --- */
+.install-report .ok     { color: var(--ok); font-weight: 600; }
+.install-report .fail   { color: var(--err); }
+.install-files {
+  list-style: none;
+  padding: 0;
+  margin: 0.4rem 0;
+  font-size: 0.82rem;
+}
+.install-files li {
+  padding: 0.2rem 0;
+  color: var(--fg-dim);
+  word-break: break-all;
+}
+.install-files .fg-dim { opacity: 0.75; margin-left: 0.3rem; }
+.next-steps {
+  padding-left: 1.2rem;
+  margin: 0.4rem 0;
+  font-size: 0.9rem;
+}
+.next-steps li { margin: 0.25rem 0; }
+.next-steps code {
+  background: var(--bg-elev-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.05rem 0.35rem;
+  font-size: 0.85em;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+.next-steps a { color: var(--accent); text-decoration: none; }
+.next-steps a:hover { text-decoration: underline; }
+.warn-line {
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  border-left: 3px solid var(--warn);
+  padding: 0.4rem 0.6rem;
+  margin: 0.5rem 0;
+  font-size: 0.9rem;
+  border-radius: 4px;
+}

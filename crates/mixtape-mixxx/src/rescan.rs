@@ -210,23 +210,75 @@ pub fn send_rescan_cc() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// One installed file plus the bookkeeping the UI needs to show the
+/// user exactly what happened.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct InstalledFile {
+    pub path: PathBuf,
+    /// Size on disk after the install, in bytes. Lets the UI prove the
+    /// write actually happened — "nothing showed up in Mixxx" is more
+    /// legible when we can say "we wrote 1,428 bytes to this path".
+    pub bytes: u64,
+    /// True when a file with this name was already present at the
+    /// destination (we overwrite, but it's worth telling the user).
+    pub overwrote_existing: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct InstallReport {
+    pub controllers_dir: PathBuf,
+    pub files: Vec<InstalledFile>,
+    /// True if Mixxx looked like it was running when we installed —
+    /// Mixxx only scans `controllers/` at startup, so the user must
+    /// restart it before the preset is picked up.
+    pub mixxx_was_running: bool,
+}
+
 /// Install the Mixtape controller preset into Mixxx's `controllers/`
 /// directory so the user can enable it in Preferences. Idempotent;
 /// overwrites any previous Mixtape files but leaves other controllers
-/// alone.
+/// alone. Verifies each file reads back to a non-zero size.
 pub fn install_controller_files(
     paths: &MixxxPaths,
     source_dir: &Path,
-) -> anyhow::Result<Vec<PathBuf>> {
-    std::fs::create_dir_all(&paths.controllers_dir)?;
-    let mut installed = Vec::new();
+) -> anyhow::Result<InstallReport> {
+    std::fs::create_dir_all(&paths.controllers_dir).map_err(|e| {
+        anyhow::anyhow!(
+            "could not create {}: {e}",
+            paths.controllers_dir.display()
+        )
+    })?;
+    let mut files = Vec::new();
     for name in ["Mixtape.midi.xml", "Mixtape.scripts.js"] {
         let src = source_dir.join(name);
         let dst = paths.controllers_dir.join(name);
-        std::fs::copy(&src, &dst).map_err(|e| anyhow::anyhow!("copying {}: {e}", src.display()))?;
-        installed.push(dst);
+        let existed = dst.exists();
+        std::fs::copy(&src, &dst)
+            .map_err(|e| anyhow::anyhow!("copying {} → {}: {e}", src.display(), dst.display()))?;
+        // Verify: file exists and has non-zero bytes. A silent partial
+        // write is the kind of bug that makes "nothing shows in Mixxx"
+        // hard to diagnose.
+        let meta = std::fs::metadata(&dst)
+            .map_err(|e| anyhow::anyhow!("post-copy stat failed for {}: {e}", dst.display()))?;
+        let bytes = meta.len();
+        if bytes == 0 {
+            anyhow::bail!(
+                "copied {} but size is zero — disk full, antivirus, or permissions?",
+                dst.display()
+            );
+        }
+        files.push(InstalledFile {
+            path: dst,
+            bytes,
+            overwrote_existing: existed,
+        });
     }
-    Ok(installed)
+    let mixxx_was_running = matches!(detect_run_state(paths), MixxxRunState::Running);
+    Ok(InstallReport {
+        controllers_dir: paths.controllers_dir.clone(),
+        files,
+        mixxx_was_running,
+    })
 }
 
 fn spawn_mixxx(bin: &Path) -> anyhow::Result<()> {
@@ -245,6 +297,107 @@ fn spawn_mixxx(bin: &Path) -> anyhow::Result<()> {
         Command::new(bin).creation_flags(DETACHED_PROCESS).spawn()?;
     }
     Ok(())
+}
+
+// ---------- Diagnostics ----------
+
+/// Snapshot of everything relevant to "why isn't the Mixtape controller
+/// showing up in Mixxx?". Returned by [`diagnose`] so the UI can lay it
+/// out as a checklist the user actually understands.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ControllerDiagnosis {
+    /// Mixxx settings dir we're writing to.
+    pub settings_dir: PathBuf,
+    /// Every path `MixxxPaths::discover` probed, so the user can see
+    /// what we considered — especially useful when the Microsoft-Store
+    /// build is what they're actually running.
+    pub candidate_dirs: Vec<CandidateDir>,
+    /// `<settings_dir>/controllers/Mixtape.midi.xml` + `.scripts.js`.
+    /// Each entry says whether the file is present and its size.
+    pub preset_files: Vec<PresetFile>,
+    /// Every MIDI output port the OS currently exposes. On Windows the
+    /// Mixtape controller cannot appear in Mixxx unless one of these is
+    /// a virtual port named "Mixtape" (typically via loopMIDI).
+    pub midi_ports: Vec<String>,
+    /// True if any `midi_ports` entry case-insensitively contains
+    /// "mixtape" — our required-port shortcut.
+    pub mixtape_midi_port_found: bool,
+    /// True if Mixxx's lock file is present. Mixxx scans controllers
+    /// only on startup, so when this is true the preset won't be seen
+    /// until Mixxx is restarted.
+    pub mixxx_running: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct CandidateDir {
+    pub path: PathBuf,
+    /// True if the directory itself exists.
+    pub exists: bool,
+    /// True if `mixxxdb.sqlite` is in it (what `discover` keys on).
+    pub has_db: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PresetFile {
+    pub path: PathBuf,
+    pub present: bool,
+    pub bytes: u64,
+}
+
+/// Scan the environment and return a [`ControllerDiagnosis`]. Never
+/// fails — every probe is best-effort; missing data becomes `false` or
+/// `0`, not an error.
+pub fn diagnose(paths: &MixxxPaths) -> ControllerDiagnosis {
+    let candidate_dirs: Vec<CandidateDir> = MixxxPaths::candidates()
+        .into_iter()
+        .map(|p| {
+            let has_db = p.join("mixxxdb.sqlite").exists();
+            let exists = p.exists();
+            CandidateDir {
+                path: p,
+                exists,
+                has_db,
+            }
+        })
+        .collect();
+
+    let preset_files: Vec<PresetFile> = ["Mixtape.midi.xml", "Mixtape.scripts.js"]
+        .iter()
+        .map(|name| {
+            let p = paths.controllers_dir.join(name);
+            let bytes = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            PresetFile {
+                present: p.exists(),
+                path: p,
+                bytes,
+            }
+        })
+        .collect();
+
+    let midi_ports = list_midi_output_ports();
+    let mixtape_midi_port_found = midi_ports
+        .iter()
+        .any(|n| n.to_ascii_lowercase().contains("mixtape"));
+
+    ControllerDiagnosis {
+        settings_dir: paths.settings_dir.clone(),
+        candidate_dirs,
+        preset_files,
+        midi_ports,
+        mixtape_midi_port_found,
+        mixxx_running: matches!(detect_run_state(paths), MixxxRunState::Running),
+    }
+}
+
+fn list_midi_output_ports() -> Vec<String> {
+    use midir::MidiOutput;
+    let Ok(out) = MidiOutput::new("mixtape-diagnose") else {
+        return vec![];
+    };
+    out.ports()
+        .iter()
+        .filter_map(|p| out.port_name(p).ok())
+        .collect()
 }
 
 #[cfg(test)]
